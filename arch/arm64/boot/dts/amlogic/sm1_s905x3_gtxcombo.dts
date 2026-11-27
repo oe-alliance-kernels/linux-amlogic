@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+#include "../../../../../common_drivers/arch/arm64/boot/dts/amlogic/sm1_s905x3_gtcombo.dts"
+
+/ {
+	model = "GTMedia GTX Combo";
+	compatible = "gtmedia,gtx-combo", "amlogic, g12a";
+	coreelec-dt-id = "sm1_s905x3_gtxcombo";
+
+	aocec {
+		/* Both Amlogic CEC interfaces select the HDMI-wired CEC-B block. */
+		ee_cec = <1>;
+	};
+
+	dvb-extern {
+		/* On the GTX this pin drives the remote-control indicator. */
+		/delete-property/ dvb_power_gpio;
+		/delete-property/ dvb_power_value;
+	};
+
+	dvb-demux {
+		ts1 = "parallel";
+		ts1_control = <0x800>;
+		ts1_invert = <0>;
+	};
+
+	smartcard {
+		/* The vendor driver writes logical 0 to power the reader.
+		 * GPIOC_3 must go high on the GTX; reset remains active low.
+		 */
+		enable_pin-gpios = <&gpio GPIOC_3 GPIO_ACTIVE_LOW>;
+		reset_pin-gpios = <&gpio GPIOC_6 GPIO_ACTIVE_HIGH>;
+		detect_pin-gpios = <&gpio GPIOC_7 GPIO_ACTIVE_HIGH>;
+		smc0_enable_level = <0>;
+		reset_level = <0>;
+		/delete-property/ enable_5v3v_pin-gpios;
+		/delete-property/ smc0_5v3v_level;
+		status = "okay";
+	};
+
+	openvfd {
+		status = "disabled";
+	};
+
+	front-panel {
+		compatible = "gtmedia,gtx-combo-tm1637";
+		clk-gpios = <&gpio_ao GPIOAO_2 GPIO_OPEN_DRAIN>;
+		dio-gpios = <&gpio_ao GPIOAO_3 GPIO_OPEN_DRAIN>;
+	};
+
+	gpioleds {
+		gtx_red: sys_led {
+			/delete-property/ linux,default-trigger;
+			gpios = <&gpio_ao GPIOAO_11 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+			retain-state-shutdown;
+		};
+
+		remote-led {
+			label = "remote_led";
+			gpios = <&gpio GPIOA_15 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+			linux,default-trigger = "rc-feedback";
+			retain-state-shutdown;
+		};
+	};
+
+	record-indicator {
+		compatible = "gtmedia,gtx-record-led";
+		leds = <&gtx_red>;
+	};
+
+	cooling-fan {
+		compatible = "gtmedia,gtx-combo-fan";
+		power-gpios = <&gpio_ao GPIOAO_10 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* AC213 VDDCPU uses AO PWM D, 1250 ns and the stock GTX duty table. */
+&vddcpu0 {
+	pwms = <&pwm_AO_cd MESON_PWM_1 1250 0>;
+	max-duty-cycle = <1250>;
+	regulator-min-microvolt = <720000>;
+	regulator-max-microvolt = <1020000>;
+	voltage-table = <1020000 0>, <1010000 3>, <1000000 6>, <990000 10>, <980000 13>,
+		<970000 16>, <960000 20>, <950000 23>, <940000 26>, <930000 30>,
+		<920000 33>, <910000 36>, <900000 40>, <890000 43>, <880000 46>,
+		<870000 50>, <860000 53>, <850000 56>, <840000 60>, <830000 63>,
+		<820000 67>, <810000 70>, <800000 73>, <790000 76>, <780000 80>,
+		<770000 83>, <760000 86>, <750000 90>, <740000 93>, <730000 96>,
+		<720000 100>;
+};
+
+/* All cores share the stock voltage profile. Keep the 5.15 clock
+ * provider's exact 666666666 Hz divider for the nominal 667 MHz step.
+ */
+
+&CPU0 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU1 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU2 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU3 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+/* The native SD pin group overlaps the CIMaX USB reset on GPIOC_5. */
+&sd_emmc_b {
+	status = "disabled";
+};
+
+/* The only RJ45 jack is connected to the internal Realtek USB adapter. */
+&ethmac {
+	status = "disabled";
+};
+
+&amhdmitx {
+	vend_data {
+		product_desc = "GTX Combo";
+	};
+};
