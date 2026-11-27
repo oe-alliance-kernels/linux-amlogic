@@ -2568,6 +2568,28 @@ static void meson_hdmitx_init_dc_cap_property(struct drm_device *drm_dev,
 	}
 }
 
+#ifdef CONFIG_CEC_NOTIFIER
+static void gtx_restore_osd_page(struct drm_device *drm)
+{
+	struct meson_drm *priv = drm->dev_private;
+	struct meson_drm_fbdev *fbdev = priv->osd_fbdevs[0];
+	struct fb_info *info;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_AMLOGIC_DRM_EMULATE_FBDEV) ||
+	    !of_machine_is_compatible("gtmedia,gtx-combo") ||
+	    !fbdev || !fbdev->base.fbdev)
+		return;
+
+	info = fbdev->base.fbdev;
+	lock_fb_info(info);
+	ret = info->fbops->fb_pan_display(&info->var, info);
+	unlock_fb_info(info);
+	if (ret)
+		drm_warn(drm, "Failed to restore current OSD page: %d\n", ret);
+}
+#endif
+
 static void meson_hdmitx_hpd_cb(void *data)
 {
 	struct am_hdmi_tx *am_hdmi = (struct am_hdmi_tx *)data;
@@ -2603,8 +2625,8 @@ static void meson_hdmitx_hpd_cb(void *data)
 		pedid = (struct edid *)hdmitx_get_raw_edid(tx_comm);
 		cec_notifier_set_phys_addr_from_edid(am_hdmi->cec_notifier,
 						     pedid);
-		if (mode_config.suspend_state)
-			drm_mode_config_helper_resume(drm);
+		if (mode_config.suspend_state && !drm_mode_config_helper_resume(drm))
+			gtx_restore_osd_page(drm);
 	} else {
 		DRM_DEBUG("%s[%d]\n", __func__, __LINE__);
 		cec_notifier_set_phys_addr(am_hdmi->cec_notifier,
