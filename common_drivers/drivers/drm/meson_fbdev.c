@@ -262,6 +262,8 @@ static int am_meson_drm_fbdev_ioctl(struct fb_info *info,
 			//drm_wait_one_vblank(helper->dev, fbdev->modeset.crtc->index);
 			MESON_DRM_FBDEV("crtc is not set for plane [%d]\n", plane->index);
 		}
+	} else if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+		ret = -ENOTTY;
 	}
 
 	MESON_DRM_FBDEV("%s CMD   [%x] - [%d] OUT\n", __func__, cmd, plane->index);
@@ -496,8 +498,10 @@ static int am_meson_drm_fb_pan_display(struct fb_var_screeninfo *var,
 
 	if (fbdev->vscreen_info_changed) {
 		fbdev->vscreen_info_changed = false;
-		DRM_INFO("%s, skip set_par's pan display\n", __func__);
-		return 0;
+		if (info->node != 0 || !of_machine_is_compatible("gtmedia,gtx-combo")) {
+			DRM_INFO("%s, skip set_par's pan display\n", __func__);
+			return 0;
+		}
 	}
 
 	drm_modeset_lock_all(dev);
@@ -539,6 +543,18 @@ retry:
 	plane_state->crtc_y = 0;
 	plane_state->crtc_w = hdisplay;
 	plane_state->crtc_h = vdisplay;
+	if (fbdev->osd_ref_width && fbdev->osd_ref_height) {
+		const struct drm_rect *r = &fbdev->osd_window;
+		int x = div_s64((s64)r->x1 * hdisplay, fbdev->osd_ref_width);
+		int y = div_s64((s64)r->y1 * vdisplay, fbdev->osd_ref_height);
+
+		plane_state->crtc_x = x;
+		plane_state->crtc_y = y;
+		plane_state->crtc_w = div_s64((s64)(r->x2 + 1) * hdisplay,
+					      fbdev->osd_ref_width) - x;
+		plane_state->crtc_h = div_s64((s64)(r->y2 + 1) * vdisplay,
+					      fbdev->osd_ref_height) - y;
+	}
 
 	drm_atomic_set_fb_for_plane(plane_state, fb_helper->fb);
 	if (fb_helper->fb) {
@@ -805,6 +821,102 @@ static ssize_t store_force_free_mem(struct device *device,
 	}
 	return count;
 }
+
+/* Enigma2 stages the two inclusive corners, then writes free_scale to apply. */
+static ssize_t window_axis_show(struct device *device, struct device_attribute *attr, char *buf)
+{
+	struct fb_info *info = dev_get_drvdata(device);
+	struct drm_fb_helper *helper = info->par;
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+	struct drm_rect r;
+	int w = 0, h = 0;
+
+	drm_modeset_lock_all(helper->dev);
+	r = fbdev->osd_pending;
+	if (!r.x2 && !r.y2 && fbdev->modeset.crtc) {
+		drm_mode_get_hv_timing(&fbdev->modeset.crtc->mode, &w, &h);
+		r.x2 = max(w - 1, 0);
+		r.y2 = max(h - 1, 0);
+	}
+	drm_modeset_unlock_all(helper->dev);
+	return sysfs_emit(buf, "%d %d %d %d\n", r.x1, r.y1, r.x2, r.y2);
+}
+
+static ssize_t window_axis_store(struct device *device, struct device_attribute *attr,
+				 const char *buf, size_t count)
+{
+	struct fb_info *info = dev_get_drvdata(device);
+	struct drm_fb_helper *helper = info->par;
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+	struct drm_rect r;
+	char extra;
+
+	if (sscanf(buf, "%d %d %d %d %c", &r.x1, &r.y1, &r.x2, &r.y2, &extra) != 4 ||
+	    r.x1 < -8192 || r.y1 < -8192 || r.x2 > 8191 || r.y2 > 8191 ||
+	    r.x2 <= r.x1 || r.y2 <= r.y1)
+		return -EINVAL;
+	drm_modeset_lock_all(helper->dev);
+	fbdev->osd_pending = r;
+	drm_modeset_unlock_all(helper->dev);
+	return count;
+}
+static DEVICE_ATTR_RW(window_axis);
+
+static ssize_t free_scale_show(struct device *device, struct device_attribute *attr, char *buf)
+{
+	struct fb_info *info = dev_get_drvdata(device);
+	struct drm_fb_helper *helper = info->par;
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+
+	return sysfs_emit(buf, "%#x\n", READ_ONCE(fbdev->osd_ref_width) ? 0x10001 : 0);
+}
+
+static ssize_t free_scale_store(struct device *device, struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct fb_info *info = dev_get_drvdata(device);
+	struct drm_fb_helper *helper = info->par;
+	struct meson_drm_fbdev *fbdev = container_of(helper, struct meson_drm_fbdev, base);
+	struct drm_rect prev;
+	unsigned int enable;
+	int w = 0, h = 0, old_w, old_h, ret;
+
+	if (kstrtouint(buf, 0, &enable) || (enable && enable != 0x10001))
+		return -EINVAL;
+	lock_fb_info(info);
+	drm_modeset_lock_all(helper->dev);
+	if (enable && fbdev->modeset.crtc)
+		drm_mode_get_hv_timing(&fbdev->modeset.crtc->mode, &w, &h);
+	if (enable && (!w || !h || !fbdev->osd_pending.x2 || !fbdev->osd_pending.y2)) {
+		drm_modeset_unlock_all(helper->dev);
+		unlock_fb_info(info);
+		return -EINVAL;
+	}
+	prev = fbdev->osd_window;
+	old_w = fbdev->osd_ref_width;
+	old_h = fbdev->osd_ref_height;
+	fbdev->osd_window = fbdev->osd_pending;
+	fbdev->osd_ref_width = w;
+	fbdev->osd_ref_height = h;
+	drm_modeset_unlock_all(helper->dev);
+	ret = am_meson_drm_fb_pan_display(&info->var, info);
+	if (ret) {
+		drm_modeset_lock_all(helper->dev);
+		fbdev->osd_window = prev;
+		fbdev->osd_ref_width = old_w;
+		fbdev->osd_ref_height = old_h;
+		drm_modeset_unlock_all(helper->dev);
+	}
+	unlock_fb_info(info);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_RW(free_scale);
+
+static struct attribute *gtx_osd_attrs[] = {
+	&dev_attr_window_axis.attr, &dev_attr_free_scale.attr, NULL
+};
+
+static const struct attribute_group gtx_osd_group = { .attrs = gtx_osd_attrs };
 
 static struct device_attribute fbdev_device_attrs[] = {
 	__ATTR(force_free_mem, 0644, show_force_free_mem, store_force_free_mem),
@@ -1211,6 +1323,11 @@ struct meson_drm_fbdev *am_meson_create_drm_fbdev(struct drm_device *dev,
 				continue;
 			}
 		}
+		if (!fbinfo->node && of_machine_is_compatible("gtmedia,gtx-combo")) {
+			ret = sysfs_create_group(&fbinfo->dev->kobj, &gtx_osd_group);
+			if (ret)
+				DRM_ERROR("GTX OSD controls: %d\n", ret);
+		}
 		fbinfo->flags &= ~FBINFO_HIDE_SMEM_START;
 	}
 
@@ -1304,6 +1421,8 @@ void am_meson_drm_fbdev_fini(struct drm_device *dev)
 
 		fbinfo = helper->fbdev;
 		if (fbinfo && fbinfo->dev) {
+			if (!fbinfo->node && of_machine_is_compatible("gtmedia,gtx-combo"))
+				sysfs_remove_group(&fbinfo->dev->kobj, &gtx_osd_group);
 			for (i = 0; i < ARRAY_SIZE(fbdev_device_attrs); i++) {
 				device_remove_file(fbinfo->dev,
 						&fbdev_device_attrs[i]);

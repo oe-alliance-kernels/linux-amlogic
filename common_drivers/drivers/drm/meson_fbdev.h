@@ -45,6 +45,10 @@ struct meson_drm_fbdev {
 	struct drm_mode_set modeset;
 	u32 zorder;
 	u32 fbdev_rec_palette[256];
+	/* Inclusive display coordinates in the output mode used for calibration. */
+	struct drm_rect osd_pending;
+	struct drm_rect osd_window;
+	int osd_ref_width, osd_ref_height;
 	bool blank;
 	bool vscreen_info_changed;
 };
