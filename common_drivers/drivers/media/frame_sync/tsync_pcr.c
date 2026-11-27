@@ -203,6 +203,13 @@ static u32 tsync_demux_pcr_continue_count;
 
 static int tsync_vpts_adjust;
 static u32 tsync_disable_demux_pcr;
+/* jiffies of the first picture on the system clock of a player */
+static unsigned long tsync_pcr_sysclock_first;
+/* jiffies until which the pictures wait for the clock set back for the audio */
+static unsigned long tsync_pcr_sysclock_back_until;
+/* started before the demux reported its PCR: follow it once it is valid */
+static bool tsync_pcr_wait_demux;
+static int tsync_pcr_wait_demux_cnt;
 static u32 tsync_audio_mode;
 static u32 tsync_audio_state;
 static u32 tsync_video_state;
@@ -369,6 +376,9 @@ static void tsync_set_pcr_mode(int mode, u32 param)
 		pr_info("tsync_use_demux_pcr: %d to %d, param=0x%x\n",
 			tsync_use_demux_pcr, mode, param);
 	}
+	/* a player without a PCR keeps the system clock */
+	if (mode == 1 && tsync_disable_demux_pcr)
+		return;
 	if (mode == 0) {
 		tsync_use_demux_pcr = 0;
 		timestamp_pcrscr_set(param);
@@ -632,7 +642,8 @@ void tsync_pcr_pcrscr_set(void)
 	if (cur_pcr && !(tsync_pcr_inited_flag & complete_init_flag) &&
 	    min_checkinpts != 0) {
 		tsync_pcr_inited_flag |= TSYNC_PCR_INITCHECK_PCR;
-		if ((abs(cur_pcr - cur_checkin_vpts) >
+		/* a played recording checks in far ahead of the first picture */
+		if ((abs(cur_pcr - (first_vpts ? first_vpts : cur_checkin_vpts)) >
 			PLAY_PCR_INVALID_THRESHOLD) &&
 			cur_checkin_vpts != 0xffffffff) {
 			if (first_vpts != 0) {
@@ -1016,6 +1027,23 @@ static void tsync_process_discontinue(void)
 	tsync_pcr_last_jiffes = jiffies_to_msecs(jiffies);
 	tsync_last_pcr_get = timestamp_pcrscr_get();
 
+	if (tsync_pcr_wait_demux) {
+		if (tsync_disable_demux_pcr ||
+		    tsync_pcr_inited_mode == INIT_PRIORITY_PCR) {
+			tsync_pcr_wait_demux = false;
+		} else if (!tsync_get_demux_pcrscr_valid()) {
+			tsync_pcr_wait_demux_cnt = 0;
+		} else if (++tsync_pcr_wait_demux_cnt >= 50) {
+			tsync_pcr_wait_demux = false;
+			tsync_set_pcr_mode(1, cur_tsdemux_pcr);
+			tsync_pcr_inited_mode = INIT_PRIORITY_PCR;
+			tsync_pcr_tsdemux_pcr_discontinue = 0;
+			pr_info("tsync_pcr: demux PCR valid now, follow it, pcr %x vpts %x\n",
+				cur_tsdemux_pcr, cur_vpts);
+			return;
+		}
+	}
+
 	if (tsync_pcr_inited_mode != INIT_PRIORITY_PCR) {
 		if ((tsync_pcr_tsdemux_pcr_discontinue & VIDEO_DISCONTINUE)
 			== VIDEO_DISCONTINUE) {
@@ -1077,7 +1105,16 @@ static void tsync_process_discontinue(void)
 			tsync_vpts_discontinuity_margin()) {
 			pr_info("v_dis cur_checkin_vpts=0x%x, cur_vpts=0x%x\n",
 				cur_checkin_vpts, cur_vpts);
-			tsync_set_pcr_mode(0, cur_vpts);
+			/* a played recording buffers far ahead of the picture;
+			 * after a jump its PCR is with the picture again, and
+			 * the audio comes by it
+			 */
+			if (tsync_demux_pcr_valid &&
+			    abs((s32)(cur_tsdemux_pcr - cur_vpts)) <
+			    tsync_vpts_discontinuity_margin())
+				tsync_set_pcr_mode(1, cur_tsdemux_pcr);
+			else
+				tsync_set_pcr_mode(0, cur_vpts);
 			tsync_pcr_tsdemux_pcr_discontinue = 0;
 		} else if (!tsync_check_vpts_discontinuity(cur_vpts) &&
 			tsync_pcr_demux_pcr_used() == 0 &&
@@ -1108,7 +1145,8 @@ static void tsync_process_discontinue(void)
 	} else if ((tsync_pcr_tsdemux_pcr_discontinue &
 		   (VIDEO_DISCONTINUE | PCR_DISCONTINUE)) ==
 		   (VIDEO_DISCONTINUE | PCR_DISCONTINUE)) {
-		tsync_use_demux_pcr = 1;
+		if (!tsync_disable_demux_pcr)
+			tsync_use_demux_pcr = 1;
 		tsync_pcr_tsdemux_pcr_discontinue = 0;
 	}
 }
@@ -1320,6 +1358,22 @@ void tsync_pcr_avevent_locked(enum avevent_e event, u32 param)
 		tsync_set_av_state(0, 2);
 		/*tsync_pcr_inited_mode = INIT_MODE_VIDEO;*/
 		tsync_pcr_vstart_flag = 1;
+		if (tsync_disable_demux_pcr)
+			tsync_pcr_sysclock_first = jiffies ? jiffies : 1;
+
+		/* a player that runs the system clock may start it before its
+		 * first picture, from a stale value: run it from this picture,
+		 * a picture waiting for the clock (sync mode black) never shows
+		 * else
+		 */
+		if (tsync_disable_demux_pcr && tsync_pcr_started && param &&
+		    abs((s32)(timestamp_pcrscr_get() - param)) > 90000) {
+			tsync_set_pcr_mode(0, param);
+			tsync_pcr_inited_mode = INIT_PRIORITY_VIDEO;
+			pr_info("tsync_pcr: system clock from the first picture 0x%x\n",
+				param);
+			break;
+		}
 
 		if (first_apts == 0 &&
 			cur_checkin_apts == 0xffffffff &&
@@ -1376,6 +1430,12 @@ void tsync_pcr_avevent_locked(enum avevent_e event, u32 param)
 		unsigned int systime;
 		unsigned int demux_pcr;
 
+		/* the clock was set back for the audio of a player: the
+		 * pictures wait for it, no jump of the stream
+		 */
+		if (tsync_pcr_sysclock_back_until &&
+		    time_before(jiffies, tsync_pcr_sysclock_back_until))
+			break;
 		cur_checkin_vpts = get_last_checkin_pts(PTS_TYPE_VIDEO);
 		if (tsync_pcr_debug & 0x03)
 			pr_info("VIDEO_TSTAMP_DISCONTINUITY param:0x%x,in:%x\n",
@@ -1792,6 +1852,78 @@ int tsync_pcr_set_apts(unsigned int pts)
 }
 EXPORT_SYMBOL(tsync_pcr_set_apts);
 
+/* a player without a PCR (media playback): the demux reports a PCR all the
+ * same, so run the system clock free from the video, also when tsync started
+ * on the demux already
+ */
+void tsync_pcr_set_sysclock(bool on)
+{
+	ulong flags;
+	u32 vpts;
+
+	spin_lock_irqsave(&tsync_pcr_lock, flags);
+	tsync_disable_demux_pcr = on;
+	if (on && tsync_pcr_started && tsync_use_demux_pcr) {
+		vpts = timestamp_vpts_get();
+		tsync_set_pcr_mode(0, vpts ? vpts : timestamp_pcrscr_get());
+		tsync_pcr_inited_mode = INIT_PRIORITY_VIDEO;
+		pr_info("tsync_pcr: system clock from 0x%x\n",
+			timestamp_pcrscr_get());
+	}
+	spin_unlock_irqrestore(&tsync_pcr_lock, flags);
+}
+EXPORT_SYMBOL(tsync_pcr_set_sysclock);
+
+/* the video decoder of a player freezes without telling tsync: hold the
+ * system clock the audio follows while the player pauses
+ */
+void tsync_pcr_hold(bool hold)
+{
+	ulong flags;
+
+	spin_lock_irqsave(&tsync_pcr_lock, flags);
+	timestamp_pcrscr_enable(!hold);
+	tsync_pcr_vpause_flag = hold;
+	spin_unlock_irqrestore(&tsync_pcr_lock, flags);
+}
+EXPORT_SYMBOL(tsync_pcr_hold);
+
+/* a live stream comes in real time and its audio is muxed behind the
+ * picture: the first audio of a player arrives late for the system clock
+ * started from the first picture, and stays late. Set the clock back by the
+ * given time once, right after the first picture; the picture waits.
+ */
+bool tsync_pcr_sysclock_audio_late(u32 late)
+{
+	ulong flags;
+	bool ret = false;
+
+	spin_lock_irqsave(&tsync_pcr_lock, flags);
+	if (tsync_disable_demux_pcr && tsync_pcr_started &&
+	    tsync_pcr_sysclock_first &&
+	    time_before(jiffies, tsync_pcr_sysclock_first + 3 * HZ) &&
+	    late && late < 3 * 90000) {
+		timestamp_pcrscr_set(timestamp_pcrscr_get() - late);
+		/* the pictures wait for it: no timestamp jump until due */
+		tsync_pcr_sysclock_back_until = jiffies +
+			msecs_to_jiffies(late / 90 + 1000);
+		pr_info("tsync_pcr: system clock back by %ums for the audio\n",
+			late / 90);
+		ret = true;
+	}
+	tsync_pcr_sysclock_first = 0;
+	spin_unlock_irqrestore(&tsync_pcr_lock, flags);
+	return ret;
+}
+EXPORT_SYMBOL(tsync_pcr_sysclock_audio_late);
+
+/* a player runs the system clock, not the demux PCR */
+bool tsync_pcr_player_clock(void)
+{
+	return READ_ONCE(tsync_disable_demux_pcr);
+}
+EXPORT_SYMBOL(tsync_pcr_player_clock);
+
 int tsync_get_vpts_adjust(void)
 {
 	if (tsync_get_mode() == TSYNC_MODE_PCRMASTER)
@@ -1822,7 +1954,10 @@ int tsync_pcr_start(void)
 			tsync_use_demux_pcr = 0;
 			tsync_demux_pcr_valid = 0;
 			tsync_pcr_inited_mode = INIT_PRIORITY_AUDIO;
+			tsync_pcr_wait_demux = !tsync_disable_demux_pcr;
+			tsync_pcr_wait_demux_cnt = 0;
 		} else {
+			tsync_pcr_wait_demux = false;
 			tsync_use_demux_pcr = 1;
 			tsync_demux_pcr_valid = 1;
 			tsync_pcr_inited_mode = INIT_PRIORITY_PCR;

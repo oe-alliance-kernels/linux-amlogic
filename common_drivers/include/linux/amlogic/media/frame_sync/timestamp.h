@@ -36,6 +36,8 @@ u64 timestamp_apts_get_u64(void);
 void timestamp_apts_inc(s32 val);
 
 u32 timestamp_pcrscr_get(void);
+u32 timestamp_pcrscr_get_smooth(void);
+void timestamp_pcrscr_external(bool external);
 
 void timestamp_pcrscr_set(u32 pts);
 

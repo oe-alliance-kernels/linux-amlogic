@@ -49,6 +49,8 @@
 /* for debug */
 /*#define __SPDIFIN_INSERT_CHNUM__*/
 
+#include "avsync.h"
+
 struct aml_spdif *spdif_priv[2];
 
 static int aml_dai_set_spdif_sysclk(struct snd_soc_dai *cpu_dai,
@@ -84,6 +86,7 @@ struct aml_spdif {
 
 	unsigned int id;
 	struct spdif_chipinfo *chipinfo;
+	struct aml_avsync avsync;
 	unsigned int clk_cont; /* CONTINUOUS CLOCK */
 
 	int last_sample_rate_mode;
@@ -842,7 +845,156 @@ static int spdif_set_cs(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int spdif_avsync_pts_info(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER64;
+	uinfo->count = 1;
+	uinfo->value.integer64.min = -1;
+	uinfo->value.integer64.max = 0x1ffffffffLL;
+
+	return 0;
+}
+
+static int spdif_avsync_pts_get(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer64.value[0] = -1;
+
+	return 0;
+}
+
+/* PTS of the first frame of the next write */
+static int spdif_avsync_pts_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	aml_avsync_set_pts(&p_spdif->avsync,
+			   ucontrol->value.integer64.value[0]);
+
+	return 0;
+}
+
+static int spdif_avsync_offset_info(struct snd_kcontrol *kcontrol,
+				    struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 1;
+	uinfo->value.integer.min = -1000;
+	uinfo->value.integer.max = 1000;
+
+	return 0;
+}
+
+static int spdif_avsync_offset_get(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	ucontrol->value.integer.value[0] = p_spdif->avsync.user_offset_ms;
+
+	return 0;
+}
+
+/* audio delay in ms, positive plays the audio later */
+static int spdif_avsync_offset_put(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	p_spdif->avsync.user_offset_ms = ucontrol->value.integer.value[0];
+
+	return 0;
+}
+
+static int spdif_avsync_clock_get(struct snd_kcontrol *kcontrol,
+				  struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	ucontrol->value.integer.value[0] = READ_ONCE(p_spdif->avsync.sysclock);
+
+	return 0;
+}
+
+/* 0: the system clock follows the demux PCR (live TV), 1: a media player
+ * runs it; back to 0 when the output is closed
+ */
+static int spdif_avsync_clock_put(struct snd_kcontrol *kcontrol,
+				  struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	aml_avsync_set_sysclock(&p_spdif->avsync,
+				!!ucontrol->value.integer.value[0]);
+
+	return 0;
+}
+
+static int spdif_avsync_status_info(struct snd_kcontrol *kcontrol,
+				    struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 7;
+	uinfo->value.integer.min = INT_MIN;
+	uinfo->value.integer.max = INT_MAX;
+
+	return 0;
+}
+
+/* error us, clock trim ppm, frame shift, drops, restarts, state, inserts */
+static int spdif_avsync_status_get(struct snd_kcontrol *kcontrol,
+				   struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aml_spdif *p_spdif = snd_soc_component_get_drvdata(component);
+
+	aml_avsync_get_status(&p_spdif->avsync,
+			      ucontrol->value.integer.value, 7);
+
+	return 0;
+}
+
+#define SPDIF_AVSYNC_CONTROLS(prefix) \
+	{ \
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER, \
+		.name = prefix "Audio Sync PTS", \
+		.info = spdif_avsync_pts_info, \
+		.get = spdif_avsync_pts_get, \
+		.put = spdif_avsync_pts_put, \
+	}, \
+	{ \
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER, \
+		.name = prefix "Audio Sync Offset", \
+		.info = spdif_avsync_offset_info, \
+		.get = spdif_avsync_offset_get, \
+		.put = spdif_avsync_offset_put, \
+	}, \
+	{ \
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER, \
+		.name = prefix "Audio Sync Clock", \
+		.info = snd_ctl_boolean_mono_info, \
+		.get = spdif_avsync_clock_get, \
+		.put = spdif_avsync_clock_put, \
+	}, \
+	{ \
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER, \
+		.name = prefix "Audio Sync Status", \
+		.access = SNDRV_CTL_ELEM_ACCESS_READ | \
+			SNDRV_CTL_ELEM_ACCESS_VOLATILE, \
+		.info = spdif_avsync_status_info, \
+		.get = spdif_avsync_status_get, \
+	}
+
+
 static const struct snd_kcontrol_new snd_spdif_controls[] = {
+	SPDIF_AVSYNC_CONTROLS("SPDIF "),
 	SOC_ENUM_EXT("SPDIFIN audio samplerate",
 				spdifin_sample_rate_enum,
 				spdifin_samplerate_get_enum,
@@ -909,6 +1061,7 @@ static int spdif_b_format_set_enum(struct snd_kcontrol *kcontrol,
 }
 
 static const struct snd_kcontrol_new snd_spdif_b_controls[] = {
+	SPDIF_AVSYNC_CONTROLS(""),
 	SOC_SINGLE_BOOL_EXT("Audio spdif_b mute",
 				0, aml_audio_get_spdif_mute,
 				aml_audio_set_spdif_mute),
@@ -1134,6 +1287,11 @@ static int aml_spdif_hw_params(struct snd_soc_component *component,
 			       struct snd_pcm_substream *substream,
 			       struct snd_pcm_hw_params *hw_params)
 {
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		struct aml_spdif *spdif = substream->runtime->private_data;
+
+		aml_avsync_set_sysclock(&spdif->avsync, false);
+	}
 	return snd_pcm_lib_malloc_pages(substream,
 					params_buffer_bytes(hw_params));
 }
@@ -1162,6 +1320,10 @@ static int aml_spdif_prepare(struct snd_soc_component *component,
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		struct frddr *fr = p_spdif->fddr;
+		unsigned int rate = runtime->rate * (raw_is_4x_clk(p_spdif->codec_type) ? 4 : 1);
+
+		aml_avsync_prepare(&p_spdif->avsync, substream, p_spdif->codec_type != STEREO_PCM,
+				   rate * 2 / max(runtime->channels, 2U));
 
 		/*
 		 * Contrast minimum of period and fifo depth,
@@ -1201,16 +1363,33 @@ static snd_pcm_uframes_t aml_spdif_pointer(struct snd_soc_component *component,
 	snd_pcm_uframes_t frames;
 
 	start_addr = runtime->dma_addr;
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		if (aml_avsync_gating(&p_spdif->avsync))
+			return 0;
 		addr = aml_frddr_get_position(p_spdif->fddr);
-	else
+	} else
 		addr = aml_toddr_get_position(p_spdif->tddr);
 
 	frames = bytes_to_frames(runtime, addr - start_addr);
 	if (frames > runtime->buffer_size)
 		frames = 0;
 
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+		return aml_avsync_pointer(&p_spdif->avsync, runtime, frames);
 	return frames;
+}
+
+static int aml_spdif_copy(struct snd_soc_component *component,
+			  struct snd_pcm_substream *substream, int channel,
+			  unsigned long pos, void __user *buf, unsigned long bytes)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct aml_spdif *spdif = runtime->private_data;
+
+	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+		return copy_to_user(buf, runtime->dma_area + pos, bytes) ? -EFAULT : 0;
+	return aml_avsync_copy(&spdif->avsync, substream, bytes_to_frames(runtime, pos),
+			       buf, bytes_to_frames(runtime, bytes));
 }
 
 static int aml_spdif_mmap(struct snd_soc_component *component,
@@ -1467,12 +1646,25 @@ static int aml_dai_spdif_prepare(struct snd_pcm_substream *substream,
 	return 0;
 }
 
+static void aml_spdif_avsync_start(void *data)
+{
+	struct aml_spdif *p_spdif = data;
+	int spdif_reg_mute = 0;
+
+	aml_frddr_enable(p_spdif->fddr, 1);
+	udelay(100);
+	if (p_spdif->spdif_soft_mute)
+		spdif_reg_mute =  p_spdif->mute;
+	aml_spdifout_mute_without_actrl(p_spdif->id, true, spdif_reg_mute);
+	if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
+		spdif_sharebuffer_mute(p_spdif, false);
+}
+
 static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			       struct snd_soc_dai *cpu_dai)
 {
 	struct aml_spdif *p_spdif = snd_soc_dai_get_drvdata(cpu_dai);
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	int spdif_reg_mute = 0;
 
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
@@ -1492,13 +1684,10 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 				spdif_sharebuffer_trigger(p_spdif, runtime->channels, cmd);
 
-			aml_frddr_enable(p_spdif->fddr, 1);
-			udelay(100);
-			if (p_spdif->spdif_soft_mute)
-				spdif_reg_mute =  p_spdif->mute;
-			aml_spdifout_mute_without_actrl(p_spdif->id, true, spdif_reg_mute);
-			if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
-				spdif_sharebuffer_mute(p_spdif, false);
+			if (aml_avsync_trigger_start(&p_spdif->avsync))
+				aml_spdif_avsync_start(p_spdif);
+			else
+				aml_spdifout_mute_without_actrl(p_spdif->id, false, true);
 		} else {
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Capture enable\n",
@@ -1519,6 +1708,7 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Playback disable\n",
 				 p_spdif->id);
+			aml_avsync_trigger_stop(&p_spdif->avsync);
 			/* first send trigger msg to samesource module */
 			if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 				spdif_sharebuffer_trigger(p_spdif, runtime->channels, cmd);
@@ -1868,6 +2058,7 @@ static const struct snd_soc_component_driver aml_spdif_component[] = {
 		.hw_free      = aml_spdif_hw_free,
 		.prepare      = aml_spdif_prepare,
 		.pointer      = aml_spdif_pointer,
+		.copy_user    = aml_spdif_copy,
 		.mmap         = aml_spdif_mmap,
 	},
 	{
@@ -1884,6 +2075,7 @@ static const struct snd_soc_component_driver aml_spdif_component[] = {
 		.hw_free      = aml_spdif_hw_free,
 		.prepare      = aml_spdif_prepare,
 		.pointer      = aml_spdif_pointer,
+		.copy_user    = aml_spdif_copy,
 		.mmap         = aml_spdif_mmap,
 	}
 };
@@ -2097,6 +2289,34 @@ static void rx_stable_dwork_func(struct work_struct *p_work)
 	p_spdif->rx_stable = true;
 }
 
+int aml_spdif_get_pts(u64 *pts)
+{
+	int id;
+
+	for (id = 0; id < ARRAY_SIZE(spdif_priv); id++)
+		if (spdif_priv[id] &&
+		    !aml_avsync_get_pts(&spdif_priv[id]->avsync, pts))
+			return 0;
+
+	return -ENODATA;
+}
+EXPORT_SYMBOL(aml_spdif_get_pts);
+
+static void aml_spdif_avsync_set_ppm(void *priv, int ppm)
+{
+	struct aml_spdif *spdif = priv;
+	unsigned int freq = spdif->standard_sysclk;
+
+	if (freq)
+		aml_set_spdifclk(spdif, freq + div_s64((s64)freq * ppm, 1000000), true);
+}
+
+static const struct aml_avsync_ops aml_spdif_avsync_ops = {
+	.start = aml_spdif_avsync_start,
+	.set_ppm = aml_spdif_avsync_set_ppm,
+};
+
+
 static int aml_spdif_platform_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node;
@@ -2112,6 +2332,7 @@ static int aml_spdif_platform_probe(struct platform_device *pdev)
 	if (!aml_spdif)
 		return -ENOMEM;
 
+	aml_avsync_init(&aml_spdif->avsync, &aml_spdif_avsync_ops, aml_spdif);
 	aml_spdif->dev = dev;
 	dev_set_drvdata(dev, aml_spdif);
 
