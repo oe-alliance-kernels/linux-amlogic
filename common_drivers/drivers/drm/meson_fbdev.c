@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/of.h>
 #include <drm/drm.h>
 #include <drm/drmP.h>
 #include <drm/drm_fb_helper.h>
@@ -528,8 +529,9 @@ retry:
 	}
 
 	drm_mode_get_hv_timing(&mode_set->crtc->mode, &hdisplay, &vdisplay);
-	if (hdisplay < 3840)
-	{
+	/* Scale the GTX primary OSD to the active HDMI mode on every page flip. */
+	if (hdisplay <= 0 || vdisplay <= 0 || (hdisplay < 3840 &&
+	    (info->node != 0 || !of_machine_is_compatible("gtmedia,gtx-combo")))) {
 		hdisplay = var->xres;
 		vdisplay = var->yres;
 	}
