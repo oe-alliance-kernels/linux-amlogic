@@ -768,7 +768,8 @@ static void hdmitx_phy_bandgap_en(struct hdmitx_dev *hdev)
 static void hdmitx_hpd_irq_top_half_process(struct hdmitx_dev *hdev, bool hpd)
 {
 	if (hpd) {
-		hdmitx_phy_bandgap_en(hdev);
+		if (!READ_ONCE(hdev->tx_hw.base.standby_phy_off))
+			hdmitx_phy_bandgap_en(hdev);
 		if (earc_hdmitx_hpdst)
 			earc_hdmitx_hpdst(true);
 	} else {
@@ -2057,7 +2058,7 @@ static void hdmitx_set_phy(struct hdmitx_dev *hdev)
 	struct hdmi_format_para *para;
 	int chip_id;
 
-	if (!hdev)
+	if (!hdev || READ_ONCE(hdev->tx_hw.base.standby_phy_off))
 		return;
 
 	para = &hdev->tx_comm.fmt_para;

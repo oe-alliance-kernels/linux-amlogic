@@ -312,6 +312,7 @@ struct hdmitx_hw_common {
 	struct tx_cap hdmi_tx_cap;
 	/* phy state */
 	unsigned char tmds_phy_op;
+	bool standby_phy_off;
 
 	/* save the lastest plug_in time from interrupt*/
 	u64 hw_sequence_id;

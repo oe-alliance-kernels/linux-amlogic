@@ -4,6 +4,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/of.h>
 #include <linux/types.h>
 #include <linux/uaccess.h>
 #include <linux/delay.h>
@@ -733,7 +734,7 @@ static ssize_t phy_store(struct device *dev,
 				 struct device_attribute *attr,
 				 const char *buf, size_t count)
 {
-	global_tx_hw->tmds_phy_op = TMDS_PHY_NONE;
+	bool gtx = of_machine_is_compatible("gtmedia,gtx-combo");
 	unsigned int mute_us;
 	int cnt = 0;
 	/*
@@ -742,6 +743,13 @@ static ssize_t phy_store(struct device *dev,
 	 */
 	int delay_frame = 5;
 
+	if (gtx) {
+		if (!count || (buf[0] != '0' && buf[0] != '1'))
+			return -EINVAL;
+		mutex_lock(&global_tx_common->hdmimode_mutex);
+		WRITE_ONCE(global_tx_hw->standby_phy_off, buf[0] == '0');
+	}
+	global_tx_hw->tmds_phy_op = TMDS_PHY_NONE;
 	HDMITX_INFO("%s %s\n", __func__, buf);
 	mute_us = hdmitx_get_frame_duration();
 	if (strncmp(buf, "0", 1) == 0) {
@@ -777,6 +785,8 @@ static ssize_t phy_store(struct device *dev,
 	} else {
 		HDMITX_INFO("set phy wrong: %s\n", buf);
 	}
+	if (gtx)
+		mutex_unlock(&global_tx_common->hdmimode_mutex);
 	return count;
 }
 
