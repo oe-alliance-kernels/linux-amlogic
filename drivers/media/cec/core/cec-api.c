@@ -41,15 +41,21 @@ static __poll_t cec_poll(struct file *filp,
 	poll_wait(filp, &fh->wait, poll);
 	if (!cec_is_registered(adap))
 		return EPOLLERR | EPOLLHUP | EPOLLPRI;
-	mutex_lock(&adap->lock);
-	if (adap->is_configured &&
-	    adap->transmit_queue_sz < CEC_MAX_MSG_TX_QUEUE_SZ)
-		res |= EPOLLOUT | EPOLLWRNORM;
+	/* A receive-only poll must not wait behind an adapter transmission. */
+	if (poll_requested_events(poll) & (EPOLLOUT | EPOLLWRNORM)) {
+		mutex_lock(&adap->lock);
+		if (adap->is_configured &&
+		    adap->transmit_queue_sz < CEC_MAX_MSG_TX_QUEUE_SZ)
+			res |= EPOLLOUT | EPOLLWRNORM;
+		mutex_unlock(&adap->lock);
+	}
+
+	mutex_lock(&fh->lock);
 	if (fh->queued_msgs)
 		res |= EPOLLIN | EPOLLRDNORM;
 	if (fh->total_queued_events)
 		res |= EPOLLPRI;
-	mutex_unlock(&adap->lock);
+	mutex_unlock(&fh->lock);
 	return res;
 }
 
