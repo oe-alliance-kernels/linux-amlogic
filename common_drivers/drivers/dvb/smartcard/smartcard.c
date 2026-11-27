@@ -499,6 +499,10 @@ static ssize_t ctrl_5v3v_show(struct device *dev,
 
 	mutex_lock(&smc_lock);
 	smc = &smc_dev[0];
+	if (!smc->enable_5v3v_pin) {
+		mutex_unlock(&smc_lock);
+		return -EOPNOTSUPP;
+	}
 	enable_5v3v = smc->enable_5v3v_level;
 	mutex_unlock(&smc_lock);
 
@@ -517,6 +521,10 @@ static ssize_t ctrl_5v3v_store(struct device *dev,
 
 	mutex_lock(&smc_lock);
 	smc = &smc_dev[0];
+	if (!smc->enable_5v3v_pin) {
+		mutex_unlock(&smc_lock);
+		return -EOPNOTSUPP;
+	}
 	smc->enable_5v3v_level = enable_5v3v;
 
 	_gpio_out(smc->enable_5v3v_pin,
@@ -2012,25 +2020,18 @@ static int smc_dev_init(struct smc_dev *smc, int id)
 		pr_error("cannot find resource \"%s\"\n", buf);
 	}
 
-	snprintf(buf, sizeof(buf), "smc%d_5v3v_pin", id);
-
-	ret = _set_gpio(smc, &smc->enable_5v3v_pin,
-			"enable_5v3v_pin", OUTPUT, OUTLEVEL_HIGH);
-	if (ret == -1)
-		pr_dbg("smc 5v3v_pin is not working,some problems\n");
-
 	smc->enable_5v3v_level = 0;
 	snprintf(buf, sizeof(buf), "smc%d_5v3v_level", id);
-	ret = of_property_read_u32(smc->pdev->dev.of_node, buf, &value);
-	if (!ret) {
-		smc->enable_5v3v_level = value;
-		pr_error("%s: %d\n", buf, smc->enable_5v3v_level);
-		_gpio_out(smc->enable_5v3v_pin,
-			  smc->enable_5v3v_level, SMC_ENABLE_5V3V_PIN_NAME);
-		pr_error("5v3v_pin: -->(%d)\n",
-			 (smc->enable_5v3v_level) ? 1 : 0);
-	} else {
-		pr_error("cannot find resource \"%s\"\n", buf);
+	if (!of_property_read_u32(smc->pdev->dev.of_node, buf, &value))
+		smc->enable_5v3v_level = !!value;
+
+	smc->enable_5v3v_pin = devm_gpiod_get_optional(&smc->pdev->dev,
+			"enable_5v3v_pin", smc->enable_5v3v_level ?
+			GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
+	if (IS_ERR(smc->enable_5v3v_pin)) {
+		ret = PTR_ERR(smc->enable_5v3v_pin);
+		smc->enable_5v3v_pin = NULL;
+		return ret;
 	}
 
 	init_waitqueue_head(&smc->rd_wq);
