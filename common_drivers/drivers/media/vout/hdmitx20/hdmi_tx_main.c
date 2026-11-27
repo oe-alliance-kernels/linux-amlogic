@@ -3145,6 +3145,30 @@ static ssize_t clkmsr_show(struct device *dev,
 	return _show20_clkmsr(buf);
 }
 
+/* Shared output selection for Enigma2 and the GTX audio service.
+ * The service configures the ALSA device and transmitter for this route.
+ */
+static unsigned int audio_source;
+
+static ssize_t audio_source_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", READ_ONCE(audio_source));
+}
+
+static ssize_t audio_source_store(struct device *dev,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	unsigned int source;
+
+	if (kstrtouint(buf, 10, &source) || source > 2)
+		return -EINVAL;
+	WRITE_ONCE(audio_source, source);
+	return count;
+}
+
+static DEVICE_ATTR_RW(audio_source);
 static DEVICE_ATTR_RW(disp_mode);
 static DEVICE_ATTR_RO(cs);
 static DEVICE_ATTR_RO(cd);
@@ -3928,6 +3952,7 @@ static int amhdmitx_probe(struct platform_device *pdev)
 	ret = device_create_file(dev, &dev_attr_disp_mode);
 	ret = device_create_file(dev, &dev_attr_cs);
 	ret = device_create_file(dev, &dev_attr_cd);
+	ret = device_create_file(dev, &dev_attr_audio_source);
 	ret = device_create_file(dev, &dev_attr_vid_mute);
 	ret = device_create_file(dev, &dev_attr_config);
 	ret = device_create_file(dev, &dev_attr_hdmi_hdr_status);
@@ -4114,6 +4139,7 @@ static int amhdmitx_remove(struct platform_device *pdev)
 	device_remove_file(dev, &dev_attr_disp_mode);
 	device_remove_file(dev, &dev_attr_cs);
 	device_remove_file(dev, &dev_attr_cd);
+	device_remove_file(dev, &dev_attr_audio_source);
 	device_remove_file(dev, &dev_attr_vid_mute);
 	device_remove_file(dev, &dev_attr_config);
 	device_remove_file(dev, &dev_attr_max_exceed);
