@@ -3239,6 +3239,10 @@ int dvb_register_frontend(struct dvb_adapter *dvb,
 	 * first supported delivery system (ops->delsys[0])
 	 */
 
+	/* A virtual frontend can request its assigned Linux device index. */
+	if (fe->id == -1)
+		fe->id = fepriv->dvbdev->id;
+
 	fe->dtv_property_cache.delivery_system = fe->ops.delsys[0];
 	dvb_frontend_clear_cache(fe);
 

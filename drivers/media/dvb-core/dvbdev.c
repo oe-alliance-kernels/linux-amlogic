@@ -159,12 +159,12 @@ static bool gtx_nim_print(struct seq_file *m, struct dvb_device *dev,
 
 static int gtx_nim_show(struct seq_file *m, void *unused)
 {
-	unsigned int i, slot = 0;
+	unsigned int i;
 
 	down_read(&minor_rwsem);
 	for (i = 0; i < ARRAY_SIZE(gtx_nims); i++)
-		if (gtx_nims[i] && gtx_nim_print(m, gtx_nims[i], slot))
-			slot++;
+		if (gtx_nims[i])
+			gtx_nim_print(m, gtx_nims[i], i);
 	up_read(&minor_rwsem);
 	return 0;
 }
@@ -975,10 +975,8 @@ static int dvbdev_check_free_adapter_num(int num)
 	return 1;
 }
 
-static int dvbdev_get_free_adapter_num (void)
+static int dvbdev_get_free_adapter_num(int num)
 {
-	int num = 0;
-
 	while (num < DVB_MAX_ADAPTERS) {
 		if (dvbdev_check_free_adapter_num(num))
 			return num;
@@ -994,6 +992,8 @@ int dvb_register_adapter(struct dvb_adapter *adap, const char *name,
 			 short *adapter_nums)
 {
 	int i, num;
+	int first = of_machine_is_compatible("gtmedia,gtx-combo") &&
+		(!device || !of_device_is_compatible(device->of_node, "amlogic, dvb-demux"));
 
 	mutex_lock(&dvbdev_register_lock);
 
@@ -1001,10 +1001,10 @@ int dvb_register_adapter(struct dvb_adapter *adap, const char *name,
 		num = adapter_nums[i];
 		if (num >= 0  &&  num < DVB_MAX_ADAPTERS) {
 		/* use the one the driver asked for */
-			if (dvbdev_check_free_adapter_num(num))
+			if (num >= first && dvbdev_check_free_adapter_num(num))
 				break;
 		} else {
-			num = dvbdev_get_free_adapter_num();
+			num = dvbdev_get_free_adapter_num(first);
 			break;
 		}
 		num = -1;
