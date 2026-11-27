@@ -3063,7 +3063,9 @@ static int mmc_blk_probe(struct mmc_card *card)
 		goto out;
 
 #ifdef CONFIG_AMLOGIC_MMC_MESON_GX
-	if (mmc_validate_mpt_partition(card) == 0)
+	/* device_add_disk() has already installed the recognised GTX GPT. */
+	if (!xa_load(&md->disk->part_tbl, 1) &&
+	    mmc_validate_mpt_partition(card) == 0)
 		aml_emmc_partition_ops(card, md->disk);
 #endif
 

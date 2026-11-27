@@ -314,7 +314,7 @@ static DEVICE_ATTR(whole_disk, 0444, whole_disk_show, NULL);
  */
 static struct block_device *add_partition(struct gendisk *disk, int partno,
 				sector_t start, sector_t len, int flags,
-				struct partition_meta_info *info)
+				struct partition_meta_info *info, bool keep_numbered_name)
 {
 	dev_t devt = MKDEV(0, 0);
 	struct device *ddev = disk_to_dev(disk);
@@ -371,7 +371,7 @@ static struct block_device *add_partition(struct gendisk *disk, int partno,
 	 * make block special file using partition name 
 	 * instead of device name with partition number
 	 */	
-	if (!strcmp(dname, "mmcblk0") && info && info->volname[0]) {
+	if (!keep_numbered_name && !strcmp(dname, "mmcblk0") && info && info->volname[0]) {
 		pr_info("[%sp%02d] %20s  offset 0x%012llx, size 0x%012llx add\n",
 			dname, partno, info->volname, start << 9, len << 9);
 
@@ -485,7 +485,7 @@ int bdev_add_partition(struct gendisk *disk, int partno, sector_t start,
 	}
 
 	part = add_partition(disk, partno, start, length,
-			ADDPART_FLAG_NONE, NULL);
+			ADDPART_FLAG_NONE, NULL, false);
 	ret = PTR_ERR_OR_ZERO(part);
 out:
 	mutex_unlock(&disk->open_mutex);
@@ -565,7 +565,7 @@ void blk_drop_partitions(struct gendisk *disk)
 }
 
 static bool blk_add_partition(struct gendisk *disk,
-		struct parsed_partitions *state, int p)
+		struct parsed_partitions *state, int p, bool keep_numbered_name)
 {
 	sector_t size = state->parts[p].size;
 	sector_t from = state->parts[p].from;
@@ -600,7 +600,7 @@ static bool blk_add_partition(struct gendisk *disk,
 	}
 
 	part = add_partition(disk, p, from, size, state->parts[p].flags,
-			     &state->parts[p].info);
+			     &state->parts[p].info, keep_numbered_name);
 	if (IS_ERR(part)) {
 		if (PTR_ERR(part) != -ENXIO) {
 			printk(KERN_ERR " %s: p%d could not be added: %pe\n",
@@ -614,6 +614,18 @@ static bool blk_add_partition(struct gendisk *disk,
 		md_autodetect_dev(part->bd_dev);
 
 	return true;
+}
+
+/* The GTX installer preserves MPT and factory data at their original offsets. */
+static bool gtx_enigma2_gpt(const struct parsed_partitions *state)
+{
+	return !strcmp(state->disk->disk_name, "mmcblk0") && state->limit > 10 &&
+		state->parts[1].from == 8192 && state->parts[1].has_info &&
+		!strcmp(state->parts[1].info.volname, "bootoptions") &&
+		state->parts[9].from == 2162688 && state->parts[9].has_info &&
+		!strcmp(state->parts[9].info.volname, "linuxkernel") &&
+		state->parts[10].from == 2293760 && state->parts[10].has_info &&
+		!strcmp(state->parts[10].info.volname, "rootfs");
 }
 
 static int validate_mpt_partition(struct parsed_partitions *state)
@@ -643,6 +655,7 @@ static int blk_add_partitions(struct gendisk *disk)
 {
 	struct parsed_partitions *state;
 	int ret = -EAGAIN, p;
+	bool gtx_gpt;
 
 	if (!disk_part_scan_enabled(disk))
 		return 0;
@@ -650,19 +663,6 @@ static int blk_add_partitions(struct gendisk *disk)
 	state = check_partition(disk);
 	if (!state)
 		return 0;
-
-	/* 
-	 * skip adding partitions for eMMC device
-	 * on Android 14 GPT partitions are added as block devices /dev/mmcblk0p*
-	 * which are mounted under /media
-	 * but we expects block devices from partition names like /dev/env and /dev/userdata
-	 * that's why we exit here and mount partitions from MPT
-	 */
-	if (validate_mpt_partition(state)) {
-		pr_info("%s: skip mounting disk with MPT partition\n", disk->disk_name);
-		ret = 0;
-		goto out_free_state;
-	}
 
 	if (IS_ERR(state)) {
 		/*
@@ -676,6 +676,14 @@ static int blk_add_partitions(struct gendisk *disk)
 				return -EAGAIN;
 		}
 		return -EIO;
+	}
+
+	/* Android uses MPT names. GTX Enigma2 uses numbered GPT devices. */
+	gtx_gpt = gtx_enigma2_gpt(state);
+	if (!gtx_gpt && validate_mpt_partition(state)) {
+		pr_info("%s: skip mounting disk with MPT partition\n", disk->disk_name);
+		ret = 0;
+		goto out_free_state;
 	}
 
 	/*
@@ -705,7 +713,7 @@ static int blk_add_partitions(struct gendisk *disk)
 	kobject_uevent(&disk_to_dev(disk)->kobj, KOBJ_CHANGE);
 
 	for (p = 1; p < state->limit; p++)
-		if (!blk_add_partition(disk, state, p))
+		if (!blk_add_partition(disk, state, p, gtx_gpt))
 			goto out_free_state;
 
 	ret = 0;
