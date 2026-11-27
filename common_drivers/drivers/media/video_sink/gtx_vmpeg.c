@@ -16,6 +16,7 @@ enum gtx_vmpeg_field {
 	GTX_YRES,
 	GTX_PROGRESSIVE,
 	GTX_FRAMERATE,
+	GTX_GAMMA,
 };
 
 static const char * const gtx_vmpeg_names[] = {
@@ -23,13 +24,14 @@ static const char * const gtx_vmpeg_names[] = {
 	[GTX_YRES] = "yres",
 	[GTX_PROGRESSIVE] = "progressive",
 	[GTX_FRAMERATE] = "framerate",
+	[GTX_GAMMA] = "gamma",
 };
 
 static DEFINE_SPINLOCK(gtx_vmpeg_lock);
 static bool gtx_vmpeg_enabled;
 static struct {
 	u32 width, height, scan, duration;
-	u32 hint;
+	u32 hint, signal_type;
 } gtx_vmpeg;
 
 void gtx_vmpeg_rate_hint(unsigned long duration)
@@ -68,6 +70,7 @@ void gtx_vmpeg_frame(const struct vframe_s *vf)
 	gtx_vmpeg.width = width;
 	gtx_vmpeg.height = height;
 	gtx_vmpeg.scan = scan;
+	gtx_vmpeg.signal_type = width && height ? vf->signal_type : 0;
 	gtx_vmpeg.duration = duration;
 	spin_unlock_irqrestore(&gtx_vmpeg_lock, flags);
 }
@@ -91,12 +94,13 @@ static int gtx_vmpeg_show(struct seq_file *seq, void *unused)
 {
 	unsigned long flags;
 	enum gtx_vmpeg_field field = (unsigned long)seq->private;
-	u32 width, height, scan, duration;
+	u32 width, height, scan, duration, signal_type;
 
 	spin_lock_irqsave(&gtx_vmpeg_lock, flags);
 	width = gtx_vmpeg.width;
 	height = gtx_vmpeg.height;
 	scan = gtx_vmpeg.scan;
+	signal_type = gtx_vmpeg.signal_type;
 	duration = gtx_vmpeg.hint ?: gtx_vmpeg.duration;
 	spin_unlock_irqrestore(&gtx_vmpeg_lock, flags);
 	if (!width || !height)
@@ -112,6 +116,20 @@ static int gtx_vmpeg_show(struct seq_file *seq, void *unused)
 		    scan != VIDTYPE_INTERLACE_BOTTOM)
 			return -ENODATA;
 		seq_printf(seq, "%u\n", (unsigned int)(scan == VIDTYPE_PROGRESSIVE));
+		break;
+	case GTX_GAMMA:
+		/* The decoder folds the alternative transfer SEI into the frame's VUI. */
+		switch ((signal_type >> 8) & 0xff) {
+		case 16: /* SMPTE ST 2084 */
+		case 0x30: /* Amlogic HDR10+ marker, with a PQ base layer */
+			seq_puts(seq, "2\n");
+			break;
+		case 18: /* ARIB STD-B67 */
+			seq_puts(seq, "3\n");
+			break;
+		default:
+			seq_puts(seq, "0\n");
+		}
 		break;
 	case GTX_FRAMERATE:
 		if (!duration)
