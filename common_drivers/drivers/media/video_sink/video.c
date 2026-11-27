@@ -135,6 +135,7 @@ MODULE_AMLOG(LOG_LEVEL_ERROR, 0, LOG_DEFAULT_LEVEL_DESC, LOG_MASK_DESC);
 #endif
 #include "vpp_pq.h"
 #include "video_low_latency.h"
+#include "gtx_vmpeg.h"
 #include "video_func.h"
 
 #define DEBUG_TMP 0
@@ -1016,6 +1017,8 @@ static bool has_receive_dummy_vframe(void)
 				cur_dispbuf[0] = NULL;
 		}
 
+		gtx_vmpeg_frame(NULL);
+
 		/*pr_info("put dummy vframe.\n");*/
 		if (amvideo_vf_put(vf) < 0)
 			check_dispbuf(layer_id, vf, true);
@@ -1051,6 +1054,7 @@ static void video_vf_unreg_provider(void)
 	if (cur_dev->pre_vsync_enable)
 		while (atomic_read(&video_prevsync_inirq_flag) > 0)
 			schedule();
+	gtx_vmpeg_frame(NULL);
 	memset(&video_frame_detect, 0,
 	       sizeof(struct video_frame_detect_s));
 	frame_detect_drop_count = 0;
@@ -1313,6 +1317,7 @@ static void video_vf_light_unreg_provider(int need_keep_frame)
 	if (cur_dev->pre_vsync_enable)
 		while (atomic_read(&video_prevsync_inirq_flag) > 0)
 			schedule();
+	gtx_vmpeg_frame(NULL);
 	spin_lock_irqsave(&lock, flags);
 	ret = update_video_recycle_buffer(0);
 	if (ret == -EAGAIN) {
@@ -1511,6 +1516,7 @@ static int video_receiver_event_fun(int type, void *data, void *private_data)
 				__func__);
 		}
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_HINT) {
+		gtx_vmpeg_rate_hint((unsigned long)data);
 #ifdef CONFIG_AM_VOUT
 		if (data && video_seek_flag == 0) {
 			set_vframe_rate_hint((unsigned long)data);
@@ -1519,6 +1525,7 @@ static int video_receiver_event_fun(int type, void *data, void *private_data)
 		}
 #endif
 	} else if (type == VFRAME_EVENT_PROVIDER_FR_END_HINT) {
+		gtx_vmpeg_rate_hint(0);
 #ifdef CONFIG_AM_VOUT
 		if (video_seek_flag == 0) {
 			set_vframe_rate_hint(0);
@@ -3690,6 +3697,7 @@ static struct vframe_s *vsync_toggle_frame(struct vframe_s *vf, int line)
 	}
 
 	cur_dispbuf[0] = vf;
+	gtx_vmpeg_frame(vf == &vf_local[0] || vf == &hist_test_vf ? NULL : vf);
 
 	if (cur_dispbuf[0] && omx_secret_mode)
 		cur_disp_frame_index = cur_dispbuf[0]->frame_index;
