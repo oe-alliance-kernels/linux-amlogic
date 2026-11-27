@@ -1,0 +1,175 @@
+#include <dt-bindings/mailbox/amlogic,mbox.h>
+
+/{
+	coreelec;
+	/delete-property/ amlogic-dt-id;
+
+	reserved-memory {
+		dmaheap_fb_reserved:heap-fb {
+			size = <0x0 0x11000000>;
+		};
+
+		dmaheap_cma_reserved:heap-gfx {
+			size = <0x0 0x5800000>;
+		};
+
+		codec_mm_cma:linux,codec_mm_cma {
+			size = <0x0 0x1b000000>;
+		};
+	};
+
+	gpioleds {
+		compatible = "gpio-leds";
+		status = "okay";
+
+		sys_led {
+			/delete-property/ retain-state-suspended;
+			/delete-property/ default-state;
+			linux,default-trigger = "default-on";
+		};
+	};
+
+	/delete-node/ adc_keypad;
+	/delete-node/ custom_maps;
+	/delete-node/ ir@8000;
+
+	/* Attention: Please turn on or off the hdr10+ function in the */
+	/* dt-bindings/display/hdr10plus.h file and */
+	/* do not modify it in this dtsi file!!! */
+
+	amlvecm {
+		enable_hdr10plus = <HDR10PLUS_STATE>;
+	};
+
+	bl30_manager {
+		compatible = "coreelec,bl30_manager";
+		status = "okay";
+		mbox-nums = <1>;
+		mbox-names = "ree2aocpu";
+		mbox-dests = <MAILBOX_AOCPU>;
+	};
+
+	meson-ir {
+		compatible = "amlogic,meson6-ir";
+		status = "okay";
+		/* Multi-format IR controller */
+		reg = <0x0 0xfe084040 0x00 0xa4>;
+		interrupts = <GIC_SPI 22 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&remote_pins>;
+		pulse-inverted;
+		wakeup_protocol = <9>; /* force default NEC by <include/uapi/linux/lirc.h> */
+	};
+
+	meson-remote {
+		compatible = "amlogic, meson-ir";
+		status = "okay";
+		reg = <0x0 0xfe084040 0x00 0xa4>, /*Multi-format IR controller*/
+		      <0x0 0xfe084000 0x00 0x20>; /*Legacy IR controller*/
+		interrupts = <GIC_SPI 22 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&remote_pins>;
+		protocol = <REMOTE_TYPE_NEC>;
+		max_frame_time = <200>; /*set software decoder max frame time*/
+		led_blink = <1>;
+	};
+
+	openvfd {
+		compatible = "open,vfd";
+		dev_name = "openvfd";
+		status = "okay";
+	};
+
+	amvideocap {
+		compatible = "amlogic, amvideocap";
+		dev_name = "amvideocap.0";
+		status = "okay";
+		max_size = <34>; //34MB
+	};
+
+	dummy_venc: dummy_venc {
+		status = "disabled";
+	};
+
+	/delete-node/ partitions;
+
+	/delete-node/ dvb-extern;
+	/delete-node/ dvb-demux;
+	/delete-node/ demux;
+
+	jtag {
+		status = "disabled";
+	};
+};
+
+&aocec {
+	/delete-property/ arc_port_mask;
+	cec_log_en = <0>;
+};
+
+&audiobus {
+	aml_i2s2hdmi: i2s2hdmi {
+		#sound-dai-cells = <0>;
+
+		dai-tdm-lane-slot-mask-in = <0 0 0 0>;
+		dai-tdm-lane-slot-mask-out = <1 1 1 1>;
+		dai-tdm-clk-sel = <2>;
+
+		i2s2hdmi = <1>;
+		suspend-clk-off = <0>;
+		status = "okay";
+	};
+
+	tdmb: tdm@1 {
+		suspend-clk-off = <0>;
+	};
+
+	spdifa: spdif@0 {
+		suspend-clk-off = <0>;
+	};
+
+	spdifb: spdif@1 {
+		suspend-clk-off = <0>;
+	};
+
+	/delete-node/ tdma;
+	/delete-node/ tdm@0;
+	/delete-node/ tdm@3;
+	/delete-node/ pdm;
+	/delete-node/ extn;
+	/delete-node/ effect;
+};
+
+&amhdmitx {
+	custom_edid = "";
+	max_refreshrate = <120>;
+	/delete-property/ hdcp_ctl_lvl;
+	/delete-property/ vrr_type;
+};
+
+&ext_mdio {
+	external_phy: ethernet-phy@0 {
+		/delete-property/ reg;
+	};
+};
+
+&sd_emmc_c {
+	mmc-hs200-1_8v;
+	/delete-property/ mmc-hs400-1_8v;
+};
+
+&ethmac {
+	wol = <0>;
+	/delete-property/ mac_wol;
+};
+
+&drm_subsystem {
+	fbdev_sizes = <4096 2160 4096 4320 32>;
+	/delete-property/ overwrite_crtcmask_of_osd;
+	/delete-property/ overwrite_crtcmask_of_video;
+	dummyl_from_hdmitx = /bits/ 8  <1>;
+};
+
+&drm_amcvbsout {
+	status = "disabled";
+};

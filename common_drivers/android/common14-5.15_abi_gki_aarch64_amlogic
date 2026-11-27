@@ -1,0 +1,13 @@
+# amlogic-usb.ko
+  devm_clk_bulk_get
+  system_long_wq
+
+#amlogic-memory-debug.ko
+  bpf_trace_run12
+
+#stmmac.ko
+  bpf_redirect_info
+
+#amfc.ko
+  __traceiter_android_rvh_flush_task
+  __tracepoint_android_rvh_flush_task

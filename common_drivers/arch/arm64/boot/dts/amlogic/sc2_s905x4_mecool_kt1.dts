@@ -1,0 +1,84 @@
+#include "sc2_s905x4_ah212_drm.dts"
+#include "coreelec_sc2_common.dtsi"
+
+/ {
+	model = "Mecool KT1";
+	coreelec-dt-id = "sc2_s905x4_mecool_kt1";
+
+	auge_sound {
+		/delete-property/ avout_mute-gpios;
+	};
+
+	gpioleds {
+		sys_led {
+			label = "sys_led";
+			gpios = <&gpio GPIOD_11 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "default-on";
+		};
+		net_led {
+			label = "net_led";
+			gpios=<&gpio GPIOD_4 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "none";
+		};
+		rc_led {
+			label = "rc_led";
+			gpios=<&gpio GPIOD_6 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "rc-feedback";
+		};
+	};
+
+	gpio_keypad {
+		status = "disabled";
+	};
+
+	dvb-extern {
+		compatible = "amlogic, dvb-extern";
+		dev_name = "dvb-extern";
+		status = "okay";
+
+		fe_num = <1>;
+		fe0_demod = "avl6762";
+		fe0_i2c_adap_id = <&i2c3>;
+		fe0_demod_i2c_addr = <0x14>;
+		fe0_ts_out_mode = <1>;
+		fe0_ts  = <1>;
+		fe0_tuner0 = <0>;
+
+		tuner_num = <1>;
+		tuner0_name = "mxl603";
+		tuner0_i2c_adap = <&i2c3>;
+		tuner0_i2c_addr = <0x60>;
+		tuner0_xtal = <0>;
+		tuner0_if_hz = <6>;
+		tuner0_if_agc = <0>;
+		tuner0_xtal_cap = <25>;
+		tuner0_if_invert = <1>;
+		tuner0_lt_out = <0>;
+		tuner0_xtal_mode = <0>;
+		tuner0_dual_power = <0>;
+	};
+
+	dvb-demux {
+		status = "okay";
+		tee_compat = <1>;
+	};
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&i2c3 {
+	status = "okay";
+};
+
+&sd_emmc_b {
+	max-frequency = <150000000>;
+};
+
+&amhdmitx {
+	vend_data {
+		vendor_name = "Mecool";
+		product_desc = "KT1";
+	};
+};

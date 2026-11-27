@@ -1,0 +1,318 @@
+#include "coreelec_common.dtsi"
+#include "coreelec_g12b_cache.dtsi"
+
+/ {
+	compatible = "amlogic, g12b";
+
+	/delete-node/ ir@0xff808040;
+	/delete-node/ optee;
+
+	reserved-memory {
+		galcore_reserved:linux,galcore {
+			size = <0x0 0x1000000>;
+		};
+	};
+
+	cpu_opp_table0: cpu_opp_table0 {
+		opp08 {
+			opp-hz = /bits/ 64 <1800000000>;
+			opp-microvolt = <1020000>;
+		};
+	};
+
+	cpu_opp_table1: cpu_opp_table1 {
+		opp02 {
+			opp-microvolt = <820000>;
+		};
+		opp03 {
+			opp-microvolt = <820000>;
+		};
+		opp08 {
+			opp-hz = /bits/ 64 <1800000000>;
+			opp-microvolt = <830000>;
+		};
+		opp09 {
+			opp-hz = /bits/ 64 <1908000000>;
+			opp-microvolt = <860000>;
+		};
+		opp10 {
+			opp-hz = /bits/ 64 <2016000000>;
+			opp-microvolt = <910000>;
+		};
+		opp11 {
+			opp-hz = /bits/ 64 <2100000000>;
+			opp-microvolt = <960000>;
+		};
+		opp12 {
+			opp-hz = /bits/ 64 <2208000000>;
+			opp-microvolt = <1030000>;
+		};
+	};
+
+	amhdmitx: amhdmitx{
+		hdmitx-gpios-hpd = <&gpio GPIOH_2 0>;
+		hdmitx-gpios-scl = <&gpio GPIOH_1 0>;
+		hdmitx-gpios-sda = <&gpio GPIOH_0 0>;
+		vend_data: vend_data{ /* Should modified by Customer */
+			product_desc = "G12B"; /* Max Chars: 16 */
+		};
+	};
+
+	drm_vpu: drm-vpu@0xff900000  {
+		osd_ver = /bits/ 8 <OSD_V3>;
+	};
+
+	multi-di {
+		compatible = "amlogic, dim-g12b";
+	};
+
+	bl30_manager {
+		mboxes = <&mbox_pl G12B_REE2AO_DEV>;
+	};
+
+	meson-ir {
+		reg = <0x0 0xff808040 0x00 0x44>, /*Multi-format IR controller*/
+			<0x0 0xff808000 0x00 0x20>; /*Legacy IR controller*/
+		interrupts = <GIC_SPI 196 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	meson-remote {
+		reg = <0x0 0xff808040 0x00 0x44>, /*Multi-format IR controller*/
+			<0x0 0xff808000 0x00 0x20>; /*Legacy IR controller*/
+		interrupts = <GIC_SPI 196 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	gpu:bifrost {
+		compatible = "arm,mali-bifrost";
+	};
+
+	emmc_pwrseq: emmc-pwrseq {
+		compatible = "mmc-pwrseq-emmc";
+		reset-gpios = <&gpio BOOT_12 GPIO_ACTIVE_LOW>;
+	};
+
+	/delete-node/ auge_sound;
+	auge_sound {
+		compatible = "amlogic, auge-sound-card";
+		aml-audio-card,name = "AML-AUGESOUND";
+
+		/*avout mute gpio*/
+		avout_mute-gpios = <&gpio_ao GPIOAO_2 GPIO_ACTIVE_HIGH>;
+
+		aml-audio-card,dai-link@0 {
+			mclk-fs = <128>;
+			continuous-clock;
+			cpu {
+				system-clock-frequency = <6144000>;
+				sound-dai = <&aml_spdif_b>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@1 {
+			format = "i2s";
+			mclk-fs = <256>;
+			bitclock-master = <&aml_tdmb>;
+			frame-master = <&aml_tdmb>;
+			continuous-clock;
+			cpu {
+				dai-tdm-slot-tx-mask = <1 1>;
+				dai-tdm-slot-rx-mask = <1 1>;
+				dai-tdm-slot-num = <2>;
+				dai-tdm-slot-width = <32>;
+				system-clock-frequency = <12288000>;
+				sound-dai = <&aml_tdmb>;
+			};
+			codec {
+				sound-dai = <&amlogic_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@2 {
+			mclk-fs = <128>;
+			continuous-clock;
+			cpu {
+				system-clock-frequency = <6144000>;
+				sound-dai = <&aml_spdif>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@3 {
+			format = "i2s";
+			mclk-fs = <256>;
+			bitclock-master = <&aml_i2s2hdmi>;
+			frame-master = <&aml_i2s2hdmi>;
+			continuous-clock;
+			cpu {
+				sound-dai = <&aml_i2s2hdmi>;
+				dai-tdm-slot-tx-mask = <1 1>;
+				dai-tdm-slot-rx-mask = <1 1>;
+				dai-tdm-slot-num = <2>;
+				dai-tdm-slot-width = <32>;
+				system-clock-frequency = <12288000>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+	};
+
+	gpio_keypad {
+		key_num = <1>;
+		key_name = "power";
+		key_code = <116>;
+	};
+
+	soc {
+		demux: demux {
+			compatible = "amlogic, dmx";
+			status = "disabled";
+
+			interrupts = <GIC_SPI 23 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 5 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 21 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 19 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 25 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "demux0_irq",
+				"demux1_irq",
+				"demux2_irq",
+				"dvr0_irq",
+				"dvr1_irq";
+		};
+	};
+
+	dvb-demux {
+		compatible = "amlogic, dvb-demux";
+		dev_name = "dvb-demux";
+		status = "disabled";
+		dmx =<&demux>;
+
+		ts1 = "parallel";
+		ts1_control = <0x00>;
+		ts1_invert = <0x00>;
+		pinctrl-names = "p_ts1";
+		pinctrl-0 = <&dvb_p_ts1_pins>;
+	};
+};
+
+&aocec {
+	ee_cec; /*use cec a or b*/
+	cec_sel = <1>;/*1:use one ip, 2:use 2 ip*/
+	port_num = <4>;
+};
+
+&lcd {
+	status = "disabled";
+};
+
+&vdin0 {
+	status = "disabled";
+};
+
+&vdin1 {
+	status = "disabled";
+};
+
+&pinctrl_periphs {
+	/delete-node/ spdifin;
+
+	dvb_p_ts1_pins: dvb_p_ts1_pins {
+		tsin_b {
+			groups = "tsin_b_sop_z",
+			"tsin_b_valid_z",
+			"tsin_b_clk_z",
+			"tsin_b_din0_z",
+			"tsin_b_din1",
+			"tsin_b_din2",
+			"tsin_b_din3",
+			"tsin_b_din4",
+			"tsin_b_din5",
+			"tsin_b_din6",
+			"tsin_b_din7";
+			function = "tsin_b";
+		};
+	};
+};
+
+&audiobus {
+	/delete-node/ tdm@1;
+	/delete-node/ tdmc;
+	/delete-node/ tdm@2;
+	/delete-node/ spdif@0;
+	/delete-node/ spdif@1;
+
+	aml_i2s2hdmi: i2s2hdmi {
+		compatible = "amlogic, g12a-snd-tdmc";
+		clocks = <&clkaudio CLKID_AUDIO_MCLK_C
+				 &clkc CLKID_MPLL2>;
+		clock-names = "mclk", "clk_srcpll";
+	};
+
+	aml_tdmb: tdmb {
+		suspend-clk-off = <0>;
+	};
+
+	aml_spdif: spdif {
+		pinctrl-0 = <&spdifout>;
+		suspend-clk-off = <0>;
+	};
+
+	aml_spdif_b: spdif_b {
+		suspend-clk-off = <0>;
+	};
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c3 {
+	/delete-node/ ad82584f_62@31;
+	/delete-node/ tlv320adc3101_32@19;
+};
+
+&usb3_phy_v2 {
+	otg = <0>;
+};
+
+&ext_mdio {
+	external_phy: ethernet-phy@0 {
+		max-speed = <1000>;
+	};
+};
+
+&ethmac {
+	pinctrl-0 = <&external_eth_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+	phy-mode = "rgmii";
+	phy-handle = <&external_phy>;
+	internal_phy = <0>;
+	amlogic,tx-delay-ns = <2>;
+};
+
+&sd_emmc_c {
+	mmc-pwrseq = <&emmc_pwrseq>;
+};
+
+&sd_emmc_b {
+	max-frequency = <50000000>;
+	cap-mmc-highspeed;
+	/delete-property/ sd-uhs-sdr12;
+	/delete-property/ sd-uhs-sdr25;
+	/delete-property/ sd-uhs-sdr50;
+	/delete-property/ sd-uhs-sdr104;
+};
+
+&sd_emmc_a {
+	/delete-property/ sd-uhs-sdr104;
+};
+
+&vddio_c {
+	/delete-property/ gpio;
+};

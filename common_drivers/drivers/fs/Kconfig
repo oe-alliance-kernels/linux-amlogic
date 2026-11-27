@@ -1,0 +1,23 @@
+
+menu "Meson filesystem modification for common code"
+
+config AMLOGIC_NTFS3_ISSUE
+	bool "NTFS3 has bug when update parent"
+	depends on NTFS3_FS
+	help
+	  ntfs3 has evict hang issue, amlogic provide a modification to fix it.
+
+config AMLOGIC_DM_BOW_BUGFIX
+	bool "DM BOW bug fix"
+	depends on DM_BOW
+	default n
+	help
+	  DM BOW bug fix by Amlogic.
+
+config AMLOGIC_EXT4_FIX1
+	bool "EXT4 i_state_flags issue fix"
+	depends on EXT4_FS
+	default n
+	help
+	  EXT4 i_state_flags issue fix.
+endmenu

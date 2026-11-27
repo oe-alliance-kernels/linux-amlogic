@@ -1,0 +1,237 @@
+#include "coreelec_common.dtsi"
+
+/ {
+	cpus:cpus {
+		cpu-map {
+			cluster0:cluster0 {
+				/delete-node/ core4;
+			};
+			cluster1:cluster1 {
+				core0 {
+					cpu = <&CPU4>;
+				};
+			};
+		};
+	};
+
+	amhdmitx: amhdmitx{
+		/delete-property/ pxp_mode;
+		vend_data: vend_data{ /* Should modified by Customer */
+			product_desc = "S5"; /* Max Chars: 16 */
+		};
+	};
+
+	bl30_manager {
+		mboxes = <&mbox_fifo S5_REE2AO_DEV>;
+	};
+
+	mbox_devfs {
+		status = "disabled";
+	};
+
+	gpu:valhall {
+		compatible = "arm,mali-valhall-jm";
+	};
+
+	reserved-memory {
+		di_cma_reserved:linux,di_cma {
+			size = <0x0 0x400000>;
+		};
+
+		codec_mm_cma:linux,codec_mm_cma {
+			size = <0x0 0x70000000>;
+		};
+
+		secmon_reserved:linux,secmon {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 0x400000>;
+			alloc-ranges = <0x0 0x05000000 0x0 0x00400000>;
+			/delete-property/ no-map;
+			/delete-property/ reg;
+		};
+
+		camera_cma_reserved:linux,camera_cma {
+			status = "disable";
+		};
+
+		pcie_dma_ops_mm:linux,pcie_dma_ops {
+			size = <0x0 0x4800000>;
+		};
+	};
+
+	vc9000e_rev {
+		interrupts = <GIC_SPI 157 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 158 IRQ_TYPE_EDGE_RISING
+				GIC_SPI 159 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "vc9000e_irq0", "vc9000e_irq1", "vc9000e_irq1";
+		power-domains = <&pwrdm PDID_S5_VC9000E>;
+		clock-names = "vers_sys_clk", "vers_core_clk", "vers_aclk";
+		clocks = <&clkc CLKID_SYS_CLK_VC9000E>,
+				<&clkc CLKID_VC9000E_CORE>,
+				<&clkc CLKID_VC9000E_AXI>;
+	};
+
+	/delete-node/ auge_sound;
+	auge_sound {
+		compatible = "amlogic, auge-sound-card";
+		aml-audio-card,name = "AML-AUGESOUND";
+
+		avout_mute-gpios = <&gpio GPIOA_8 GPIO_ACTIVE_HIGH>;
+
+		interrupts = <GIC_SPI 83 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "audio_exception64";
+
+		aml-audio-card,dai-link@0 {
+			mclk-fs = <128>;
+			continuous-clock;
+			cpu {
+				system-clock-frequency = <6144000>;
+				sound-dai = <&spdifb>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@1 {
+			format = "i2s";
+			mclk-fs = <256>;
+			bitclock-master = <&tdmc>;
+			frame-master = <&tdmc>;
+			cpu {
+				dai-tdm-slot-tx-mask = <1 1>;
+				dai-tdm-slot-rx-mask = <1 1>;
+				dai-tdm-slot-num = <2>;
+				dai-tdm-slot-width = <32>;
+				system-clock-frequency = <12288000>;
+				sound-dai = <&tdmc>;
+			};
+			codec {
+				sound-dai = <&amlogic_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@2 {
+			mclk-fs = <128>;
+			continuous-clock;
+			cpu {
+				system-clock-frequency = <6144000>;
+				sound-dai = <&spdifa>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+
+		aml-audio-card,dai-link@3 {
+			format = "i2s";
+			mclk-fs = <256>;
+			bitclock-master = <&aml_i2s2hdmi>;
+			frame-master = <&aml_i2s2hdmi>;
+			cpu {
+				sound-dai = <&aml_i2s2hdmi>;
+				dai-tdm-slot-tx-mask = <1 1>;
+				dai-tdm-slot-rx-mask = <1 1>;
+				dai-tdm-slot-num = <2>;
+				dai-tdm-slot-width = <32>;
+				system-clock-frequency = <12288000>;
+			};
+			codec {
+				sound-dai = <&dummy_codec>;
+			};
+		};
+	};
+
+	vcc1v8_reg: fixedregulator@vcc1v8 {
+		vin-supply = <&vddao3v3_reg>;
+	};
+
+	sdcard_3v3: sdcard-3v3 {
+		startup-delay-us = <70000>;
+		/delete-property/ regulator-always-on;
+	};
+
+	vddio_c: sdcard-1v8_3v3 {
+		startup-delay-us = <70000>;
+	};
+
+	multi-di {
+		tb = <2>;
+	};
+
+	meson-ir {
+		/* Multi-format IR controller */
+		reg = <0x0 0xfe084040 0x00 0x44>;
+		interrupts = <GIC_SPI 61 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	meson-remote {
+		reg = <0x0 0xfe084040 0x00 0x44>, /*Multi-format IR controller*/
+		      <0x0 0xfe084000 0x00 0x20>; /*Legacy IR controller*/
+		interrupts = <GIC_SPI 61 IRQ_TYPE_EDGE_RISING>;
+	};
+};
+
+&audiobus {
+	/delete-node/ tdm@1;
+	/delete-node/ resample@0;
+	/delete-node/ resample@1;
+
+	aml_i2s2hdmi: i2s2hdmi {
+		compatible = "amlogic, tm2-revb-snd-tdmb";
+		dai-tdm-lane-slot-mask-in = <1 1 1 1>;
+		dai-tdm-lane-slot-mask-out = <1 1 1 1>;
+		dai-tdm-clk-sel = <1>;
+		clocks = <&clkaudio CLKID_AUDIO_MCLK_B
+				&clkc CLKID_HIFI_PLL
+				&clkc CLKID_HIFI1_PLL>;
+		clock-names = "mclk", "clk_srcpll", "clk_src_cd";
+		i2s2hdmi = <1>;
+	};
+};
+
+&amlogic_codec {
+    tocodec_inout = <2>;
+    tdmout_index = <2>;
+};
+
+&earc {
+	status = "disabled";
+};
+
+&i2c1 {
+	/delete-node/ aw9523_led@5b;
+};
+
+&soc_thermal {
+	sustainable-power = <3000>;
+};
+
+&sd_emmc_b {
+	max-frequency = <50000000>;
+	cap-mmc-highspeed;
+	/delete-property/ sd-uhs-sdr12;
+	/delete-property/ sd-uhs-sdr25;
+	/delete-property/ sd-uhs-sdr50;
+	/delete-property/ sd-uhs-sdr104;
+};
+
+&periphs_pinctrl {
+	/delete-node/ spdifin;
+	/delete-node/ spdifin_a_mute;
+};
+
+&vddqlp_reg {
+	/delete-property/ pinctrl-names;
+	/delete-property/ gpio;
+};
+
+&vddq_reg {
+	/delete-property/ pinctrl-names;
+	/delete-property/ gpio;
+};
+
+&aml_wifi {
+	wifi_static_buf = <2>;  /* dhd wifi for android */
+};
