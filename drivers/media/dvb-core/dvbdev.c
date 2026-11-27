@@ -31,6 +31,10 @@
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <media/dvb_frontend.h>
 #include <media/dvbdev.h>
 
 /* Due to enum tuner_pad_index */
@@ -92,6 +96,78 @@ static struct class *dvb_class;
 
 static struct dvb_device *dvb_minors[MAX_DVB_MINORS];
 static DECLARE_RWSEM(minor_rwsem);
+
+/* Enigma2 addresses the built-in tuners as frontendN on adapter 0. */
+static struct proc_dir_entry *gtx_nim_proc;
+static struct dvb_device *gtx_nims[DVB_MAX_IDS]; /* protected by minor_rwsem */
+
+static void gtx_nim_register(struct dvb_device *dev)
+{
+	struct device *parent = dev->adapter->device;
+
+	if (!gtx_nim_proc || dev->type != DVB_DEVICE_FRONTEND || !parent ||
+	    !of_device_is_compatible(parent->of_node, "amlogic, dvb-demux"))
+		return;
+	if (dev->adapter->num != 0) {
+		dev_warn_once(parent, "Enigma2 expects onboard DVB adapter 0, got %d\n",
+			      dev->adapter->num);
+		return;
+	}
+
+	down_write(&minor_rwsem);
+	gtx_nims[dev->id] = dev;
+	up_write(&minor_rwsem);
+}
+
+static bool gtx_nim_print(struct seq_file *m, struct dvb_device *dev,
+			  unsigned int slot)
+{
+	const struct dvb_frontend *fe = dev->priv;
+	const char *types[4];
+	unsigned long systems = 0;
+	unsigned int i, count = 0;
+
+	for (i = 0; i < ARRAY_SIZE(fe->ops.delsys) && fe->ops.delsys[i]; i++) {
+		u8 sys = fe->ops.delsys[i];
+
+		if (sys < BITS_PER_LONG)
+			systems |= BIT(sys);
+	}
+	if (systems & BIT(SYS_DVBS2))
+		types[count++] = "DVB-S2";
+	else if (systems & BIT(SYS_DVBS))
+		types[count++] = "DVB-S";
+	if (systems & BIT(SYS_DVBT2))
+		types[count++] = "DVB-T2";
+	else if (systems & BIT(SYS_DVBT))
+		types[count++] = "DVB-T";
+	if (systems & (BIT(SYS_DVBC_ANNEX_A) | BIT(SYS_DVBC_ANNEX_C)))
+		types[count++] = "DVB-C";
+	if (systems & BIT(SYS_ATSC))
+		types[count++] = "ATSC";
+	if (!count)
+		return false;
+
+	seq_printf(m, "NIM Socket %u:\n\tType: %s\n\tName: %s\n", slot,
+		   types[0], fe->ops.info.name);
+	seq_printf(m, "\tHas_Outputs: no\n\tFrontend_Device: %u\n", dev->id);
+	if (count > 1)
+		for (i = 0; i < count; i++)
+			seq_printf(m, "\tMode %u: %s\n", i, types[i]);
+	return true;
+}
+
+static int gtx_nim_show(struct seq_file *m, void *unused)
+{
+	unsigned int i, slot = 0;
+
+	down_read(&minor_rwsem);
+	for (i = 0; i < ARRAY_SIZE(gtx_nims); i++)
+		if (gtx_nims[i] && gtx_nim_print(m, gtx_nims[i], slot))
+			slot++;
+	up_read(&minor_rwsem);
+	return 0;
+}
 
 static int dvb_device_open(struct inode *inode, struct file *file)
 {
@@ -600,6 +676,8 @@ int dvb_register_device(struct dvb_adapter *adap, struct dvb_device **pdvbdev,
 		return PTR_ERR(clsdev);
 	}
 
+	gtx_nim_register(dvbdev);
+
 	dprintk("DVB: register adapter%d/%s%d @ minor: %i (0x%02x)\n",
 		adap->num, dnames[type], id, minor, minor);
 
@@ -615,6 +693,8 @@ void dvb_remove_device(struct dvb_device *dvbdev)
 		return;
 
 	down_write(&minor_rwsem);
+	if (dvbdev->type == DVB_DEVICE_FRONTEND && gtx_nims[dvbdev->id] == dvbdev)
+		gtx_nims[dvbdev->id] = NULL;
 	dvb_minors[dvbdev->minor] = NULL;
 	dvb_device_put(dvbdev);
 	up_write(&minor_rwsem);
@@ -1126,6 +1206,12 @@ static int __init init_dvbdev(void)
 	}
 	dvb_class->dev_uevent = dvb_uevent;
 	dvb_class->devnode = dvb_devnode;
+	if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+		gtx_nim_proc = proc_create_single("bus/nim_sockets", 0444, NULL,
+						  gtx_nim_show);
+		if (!gtx_nim_proc)
+			pr_warn("failed to publish /proc/bus/nim_sockets\n");
+	}
 	return 0;
 
 error:
@@ -1139,6 +1225,7 @@ static void __exit exit_dvbdev(void)
 {
 	struct dvbdevfops_node *node, *next;
 
+	proc_remove(gtx_nim_proc);
 	class_destroy(dvb_class);
 	cdev_del(&dvb_device_cdev);
 	unregister_chrdev_region(MKDEV(DVB_MAJOR, 0), MAX_DVB_MINORS);
