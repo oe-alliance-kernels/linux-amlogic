@@ -5,6 +5,7 @@
 #include <linux/mmc/card.h>
 #include <linux/mmc/host.h>
 #include <linux/mmc/mmc.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 
 #include <linux/scatterlist.h>
@@ -135,7 +136,12 @@ static struct block_device *add_emmc_each_part(struct gendisk *disk, int partno,
 
 	pdev = &bdev->bd_device;
 	dname = dev_name(ddev);
-	dev_set_name(pdev, "%s", info->volname);
+	/* Leave /dev/misc available for Enigma2's legacy device links. */
+	if (!strcmp(info->volname, "misc") && !strcmp(dname, "mmcblk0") &&
+	    of_machine_is_compatible("gtmedia,gtx-combo"))
+		dev_set_name(pdev, "%sp%d", dname, partno);
+	else
+		dev_set_name(pdev, "%s", info->volname);
 
 	device_initialize(pdev);
 	pdev->class = &block_class;
