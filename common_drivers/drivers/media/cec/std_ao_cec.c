@@ -65,6 +65,7 @@ int cec_msg_dbg_en;
 static unsigned int input_event_en;
 struct cec_msg_last *last_cec_msg;
 struct ao_cec_dev *cec_dev;
+struct mbox_chan *cec_mbox_chan;
 bool ceca_err_flag;
 bool ee_cec;
 struct hrtimer start_bit_check;
@@ -988,7 +989,7 @@ static ssize_t port_num_show(struct class *cla,
 static ssize_t dump_reg_show(struct class *cla,
 			     struct class_attribute *attr, char *b)
 {
-	return dump_cecrx_reg(b);
+	return dump_cec_reg(b);
 }
 
 static ssize_t arc_port_show(struct class *cla,
@@ -1367,7 +1368,7 @@ static ssize_t dbg_store(struct class *cla, struct class_attribute *attr,
 	} else if (token && strncmp(token, "dump", 4) == 0) {
 		token = kmalloc(2048, GFP_KERNEL);
 		if (token) {
-			dump_cecrx_reg(token);
+			dump_cec_reg(token);
 			CEC_ERR("%s\n", token);
 			kfree(token);
 		}
@@ -2289,6 +2290,12 @@ static const struct cec_adap_ops ao_cec_ops = {
 
 /* --------end of CEC framework interface-------- */
 
+static void cec_free_mailbox(void *chan)
+{
+	mbox_free_channel(chan);
+	cec_mbox_chan = NULL;
+}
+
 static int aml_aocec_probe(struct platform_device *pdev)
 {
 	int ret = 0;
@@ -2318,9 +2325,20 @@ static int aml_aocec_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
+	if (of_property_match_string(node, "mbox-names", "mbox_cec") >= 0) {
+		cec_mbox_chan = aml_mbox_request_channel_byname(&pdev->dev, "mbox_cec");
+		if (IS_ERR(cec_mbox_chan))
+			return PTR_ERR(cec_mbox_chan);
+		if (!cec_mbox_chan)
+			return -ENODEV;
+		ret = devm_add_action_or_reset(&pdev->dev, cec_free_mailbox, cec_mbox_chan);
+		if (ret)
+			return ret;
+	}
+
 	cec_dev = devm_kzalloc(&pdev->dev, sizeof(struct ao_cec_dev),
 				   GFP_KERNEL);
-	if (IS_ERR(cec_dev)) {
+	if (!cec_dev) {
 		dev_err(&pdev->dev, "device malloc err!\n");
 		ret = -ENOMEM;
 		goto tag_cec_devm_err;
@@ -3018,10 +3036,15 @@ static void cec_get_wk_msg(void)
 {
 	int i = 0;
 
+	if (IS_ERR_OR_NULL(cec_mbox_chan))
+		return;
+
 	memset(cec_dev->cec_wk_otp_msg, 0, sizeof(cec_dev->cec_wk_otp_msg));
-	aml_mbox_transfer_data(mbox_chan, MBOX_CMD_GET_CEC_OTP_MSG,
+	aml_mbox_transfer_data(cec_mbox_chan, MBOX_CMD_GET_CEC_OTP_MSG,
 				  NULL, 0, cec_dev->cec_wk_otp_msg,
 				  sizeof(cec_dev->cec_wk_otp_msg), MBOX_SYNC);
+	if (cec_dev->cec_wk_otp_msg[0] >= sizeof(cec_dev->cec_wk_otp_msg))
+		cec_dev->cec_wk_otp_msg[0] = 0;
 	CEC_INFO("cec_wk_otp_msg len: %x\n", cec_dev->cec_wk_otp_msg[0]);
 	for (i = 0; i < cec_dev->cec_wk_otp_msg[0]; i++)
 		CEC_INFO("cec_wk_otp_msg[%d] %02x\n", i,
@@ -3035,9 +3058,11 @@ static void cec_get_wk_msg(void)
 	}
 
 	memset(cec_dev->cec_wk_as_msg, 0, sizeof(cec_dev->cec_wk_as_msg));
-	aml_mbox_transfer_data(mbox_chan, MBOX_CMD_GET_CEC_AS_MSG,
-				  NULL, 0, cec_dev->ec_wk_as_msg,
-				  sizeof(cec_dev->ec_wk_as_msg), MBOX_SYNC);
+	aml_mbox_transfer_data(cec_mbox_chan, MBOX_CMD_GET_CEC_AS_MSG,
+				  NULL, 0, cec_dev->cec_wk_as_msg,
+				  sizeof(cec_dev->cec_wk_as_msg), MBOX_SYNC);
+	if (cec_dev->cec_wk_as_msg[0] >= sizeof(cec_dev->cec_wk_as_msg))
+		cec_dev->cec_wk_as_msg[0] = 0;
 	CEC_INFO("cec_wk_as_msg len: %x\n", cec_dev->cec_wk_as_msg[0]);
 	for (i = 0; i < cec_dev->cec_wk_as_msg[0]; i++)
 		CEC_INFO("cec_wk_as_msg[%d] %02x\n", i,
