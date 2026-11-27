@@ -41,6 +41,7 @@
 
 #include "usb.h"
 #include <linux/usb/hcd.h>
+#include <linux/of.h>
 #include "scsiglue.h"
 #include "debug.h"
 #include "transport.h"
@@ -121,6 +122,16 @@ static int slave_configure(struct scsi_device *sdev)
 		 */
 		blk_queue_max_hw_sectors(sdev->request_queue, 2048);
 	}
+
+	/* This internal bridge lost data with writes larger than 4 KiB. */
+	if (of_machine_is_compatible("gtmedia,gtx-combo") &&
+	    us->pusb_dev->speed == USB_SPEED_HIGH &&
+	    le16_to_cpu(us->pusb_dev->descriptor.idVendor) == 0x2109 &&
+	    le16_to_cpu(us->pusb_dev->descriptor.idProduct) == 0x0715 &&
+	    le16_to_cpu(us->pusb_dev->descriptor.bcdDevice) == 0xf040 &&
+	    !strcmp(us->pusb_dev->devpath, "1.3") &&
+	    queue_max_hw_sectors(sdev->request_queue) > 8)
+		blk_queue_max_hw_sectors(sdev->request_queue, 8);
 
 	/*
 	 * The max_hw_sectors should be up to maximum size of a mapping for
