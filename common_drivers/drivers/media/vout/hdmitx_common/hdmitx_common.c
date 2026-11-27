@@ -149,9 +149,9 @@ EXPORT_SYMBOL(hdmitx_common_build_format_para);
  * step3, build format with mode/attr and check if it's
  * supported by EDID/hdmitx_cap
  */
-int hdmitx_common_validate_mode_locked(struct hdmitx_common *tx_comm,
+int hdmitx_common_validate_mode_policy_locked(struct hdmitx_common *tx_comm,
 				       struct hdmitx_common_state *new_state,
-				       char *mode, char *attr, bool brr_valid, bool do_validate)
+				       char *mode, char *attr, u32 frac_policy, bool do_validate)
 {
 	int ret = 0;
 	struct hdmi_format_para *new_para;
@@ -189,7 +189,7 @@ int hdmitx_common_validate_mode_locked(struct hdmitx_common *tx_comm,
 
 	hdmitx_parse_color_attr(attr, &tst_para.cs, &tst_para.cd, &tst_para.cr);
 	ret = hdmitx_common_build_format_para(tx_comm,
-		new_para, vic, brr_valid ? 0 : tx_comm->frac_rate_policy,
+		new_para, vic, frac_policy,
 		tst_para.cs, tst_para.cd, tst_para.cr);
 	if (ret != 0) {
 		hdmitx_format_para_reset(new_para);
@@ -207,6 +207,15 @@ out:
 	mutex_unlock(&tx_comm->valid_mutex);
 	mutex_unlock(&tx_comm->hdmimode_mutex);
 	return ret;
+}
+EXPORT_SYMBOL(hdmitx_common_validate_mode_policy_locked);
+
+int hdmitx_common_validate_mode_locked(struct hdmitx_common *tx_comm,
+				       struct hdmitx_common_state *new_state,
+				       char *mode, char *attr, bool brr_valid, bool do_validate)
+{
+	return hdmitx_common_validate_mode_policy_locked(tx_comm, new_state, mode, attr,
+			brr_valid ? 0 : tx_comm->frac_rate_policy, do_validate);
 }
 EXPORT_SYMBOL(hdmitx_common_validate_mode_locked);
 

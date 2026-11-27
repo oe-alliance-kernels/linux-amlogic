@@ -1182,12 +1182,15 @@ int meson_hdmitx_atomic_check(struct drm_connector *connector,
 		if (new_hdmitx_state->update)
 			new_crtc_state->connectors_changed = true;
 
-		if (new_hdmitx_state->color_force) {
+		if (new_hdmitx_state->color_force != old_hdmitx_state->color_force)
 			new_crtc_state->mode_changed = true;
+
+		if (new_hdmitx_state->color_force) {
 			if (new_hdmitx_state->color_attr_para.colorformat !=
 				old_hdmitx_state->color_attr_para.colorformat ||
 				new_hdmitx_state->color_attr_para.bitdepth !=
 				old_hdmitx_state->color_attr_para.bitdepth) {
+				new_crtc_state->mode_changed = true;
 				meson_crtc_state->attr_changed = true;
 			}
 		}
@@ -1216,7 +1219,7 @@ struct drm_connector_state *meson_hdmitx_atomic_duplicate_state
 		&new_state->base);
 
 	new_state->update = false;
-	new_state->color_force = false;
+	new_state->color_force = cur_state->color_force;
 	new_state->color_attr_para.colorformat = cur_state->color_attr_para.colorformat;
 	new_state->color_attr_para.bitdepth = cur_state->color_attr_para.bitdepth;
 	new_state->hdr_priority = cur_state->hdr_priority;
@@ -1885,7 +1888,7 @@ void meson_hdmitx_encoder_atomic_mode_set(struct drm_encoder *encoder,
 		convert_attrstr(attr_debugfs, attr);
 		ret = hdmitx_common_build_format_para(tx_comm,
 					&hdmitx_state->hcs.para, vic,
-					tx_comm->frac_rate_policy,
+					hdmitx_state->frac_rate_policy,
 					attr->colorformat,
 					bitdepth_to_colordepth(attr->bitdepth),
 					HDMI_QUANTIZATION_RANGE_FULL);
@@ -1930,7 +1933,7 @@ void meson_hdmitx_encoder_atomic_mode_set(struct drm_encoder *encoder,
 	}
 
 	ret = hdmitx_common_build_format_para(tx_comm, &hdmitx_state->hcs.para,
-					      vic, tx_comm->frac_rate_policy,
+					      vic, hdmitx_state->frac_rate_policy,
 					      attr->colorformat,
 					      bitdepth_to_colordepth(attr->bitdepth),
 					      HDMI_QUANTIZATION_RANGE_FULL);
@@ -2164,15 +2167,23 @@ static int meson_hdmitx_encoder_atomic_check(struct drm_encoder *encoder,
 	}
 
 	/*The recovery mode not have composer to set attr*/
-	if ((!meson_crtc_state->uboot_mode_init && am_hdmi_info.recovery_mode) ||
-	    (get_hdr_policy() == 1) || (get_amdv_policy() == AMDV_FORCE_OUTPUT_MODE))
+	if (hdmitx_state->color_force && !is_amdv_output_dv()) {
+		/* Preserve userspace colour preferences on normal HDR policy modesets.
+		 * Revalidate against the new sink, including after HDMI hotplug. */
+		build_hdmitx_attr_str(attr_str, attr->colorformat, attr->bitdepth);
+		if (!hdmitx_common_chk_mode_attr_sup(modename, attr_str))
+			hdmitx_state->color_force = false;
+	}
+	if ((!hdmitx_state->color_force || is_amdv_output_dv()) &&
+	    ((!meson_crtc_state->uboot_mode_init && am_hdmi_info.recovery_mode) ||
+	    (get_hdr_policy() == 1) || (get_amdv_policy() == AMDV_FORCE_OUTPUT_MODE)))
 		meson_hdmitx_decide_color_attr(common, meson_crtc_state,
 						 attr, sequence_id);
 
 	build_hdmitx_attr_str(attr_str, attr->colorformat, attr->bitdepth);
 
-	ret = hdmitx_common_validate_mode_locked(common, &hdmitx_state->hcs,
-						 modename, attr_str, meson_crtc_state->valid_brr,
+	ret = hdmitx_common_validate_mode_policy_locked(common, &hdmitx_state->hcs,
+						 modename, attr_str, meson_crtc_state->valid_brr ? 0 : hdmitx_state->frac_rate_policy,
 						 do_valid);
 	if (ret) {
 		DRM_ERROR("validate_mode fail for [%s-%s]\n", modename, attr_str);
