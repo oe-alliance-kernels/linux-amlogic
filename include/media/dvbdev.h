@@ -91,6 +91,7 @@ struct dvb_frontend;
  * @mfe_dvbdev:		Frontend device in use, in the case of MFE
  * @mfe_lock:		Lock to prevent using the other frontends when MFE is
  *			used.
+ * @legacy_frontend_ts: Physical TS port plus one for each legacy frontend ID.
  * @mdev_lock:          Protect access to the mdev pointer.
  * @mdev:		pointer to struct media_device, used when the media
  *			controller is used.
@@ -111,6 +112,7 @@ struct dvb_adapter {
 	struct module *module;
 
 	int mfe_shared;			/* indicates mutually exclusive frontends */
+	u8 legacy_frontend_ts[4];
 	struct dvb_device *mfe_dvbdev;	/* frontend device in use */
 	struct mutex mfe_lock;		/* access lock for thread creation */
 

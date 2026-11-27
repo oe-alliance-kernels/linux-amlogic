@@ -161,6 +161,7 @@ struct dmxdev_filter {
  *			the dvr device node.
  * @filter:		pointer to &struct dmxdev_filter.
  * @demux:		pointer to &struct dmx_demux.
+ * @set_legacy_source: Optional receiver source selector, protected by @mutex.
  * @filternum:		number of filters.
  * @capabilities:	demux capabilities as defined by &enum dmx_demux_caps.
  * @may_do_mmap:	flag used to indicate if the device may do mmap.
@@ -177,6 +178,7 @@ struct dmxdev {
 
 	struct dmxdev_filter *filter;
 	struct dmx_demux *demux;
+	int (*set_legacy_source)(struct dmxdev *dmxdev, unsigned int source);
 
 	int filternum;
 	int capabilities;

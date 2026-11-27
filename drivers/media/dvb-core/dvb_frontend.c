@@ -3242,6 +3242,10 @@ int dvb_register_frontend(struct dvb_adapter *dvb,
 	fe->dtv_property_cache.delivery_system = fe->ops.delsys[0];
 	dvb_frontend_clear_cache(fe);
 
+	if (fepriv->dvbdev->id < ARRAY_SIZE(dvb->legacy_frontend_ts))
+		WRITE_ONCE(dvb->legacy_frontend_ts[fepriv->dvbdev->id],
+			   fe->legacy_ts_port_plus_one);
+
 	mutex_unlock(&frontend_mutex);
 	return 0;
 }
@@ -3255,6 +3259,8 @@ int dvb_unregister_frontend(struct dvb_frontend *fe)
 
 	mutex_lock(&frontend_mutex);
 	dvb_frontend_stop(fe);
+	if (fepriv->dvbdev->id < ARRAY_SIZE(fe->dvb->legacy_frontend_ts))
+		WRITE_ONCE(fe->dvb->legacy_frontend_ts[fepriv->dvbdev->id], 0);
 	dvb_remove_device(fepriv->dvbdev);
 
 	/* fe is invalid now */

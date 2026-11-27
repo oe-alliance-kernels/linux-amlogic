@@ -191,6 +191,12 @@ static int dvb_dvr_open(struct inode *inode, struct file *file)
 	}
 
 	if ((file->f_flags & O_ACCMODE) == O_WRONLY) {
+		/* Preserve the live frontend saved by the first memory writer. */
+		if (dmxdev->set_legacy_source && dmxdev->demux->frontend &&
+		    dmxdev->demux->frontend->source == DMX_MEMORY_FE) {
+			mutex_unlock(&dmxdev->mutex);
+			return -EBUSY;
+		}
 		dmxdev->dvr_orig_fe = dmxdev->demux->frontend;
 
 		if (!dmxdev->demux->write) {
@@ -1041,6 +1047,9 @@ dvb_demux_read(struct file *file, char __user *buf, size_t count,
 	return ret;
 }
 
+/* Legacy Enigma2 ABI, with a pointer to a 32-bit source selector. */
+#define DMX_SET_SOURCE_LEGACY _IOW('o', 49, int)
+
 static int dvb_demux_do_ioctl(struct file *file,
 			      unsigned int cmd, void *parg)
 {
@@ -1056,6 +1065,15 @@ static int dvb_demux_do_ioctl(struct file *file,
 		return -ERESTARTSYS;
 
 	switch (cmd) {
+	case DMX_SET_SOURCE_LEGACY:
+		if (dmxdev->exit)
+			ret = -ENODEV;
+		else if (!dmxdev->set_legacy_source)
+			ret = -ENOTTY;
+		else
+			ret = dmxdev->set_legacy_source(dmxdev,
+						       *(unsigned int *)parg);
+		break;
 	case DMX_START:
 		if (mutex_lock_interruptible(&dmxdevfilter->mutex)) {
 			mutex_unlock(&dmxdev->mutex);
@@ -1653,6 +1671,7 @@ int dvb_dmxdev_init(struct dmxdev *dmxdev, struct dvb_adapter *dvb_adapter)
 	if (!dmxdev->filter)
 		return -ENOMEM;
 
+	dmxdev->set_legacy_source = NULL;
 	mutex_init(&dmxdev->mutex);
 	spin_lock_init(&dmxdev->lock);
 	for (i = 0; i < dmxdev->filternum; i++) {

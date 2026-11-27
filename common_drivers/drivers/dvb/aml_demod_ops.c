@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/of.h>
 #include <linux/amlogic/aml_demod_common.h>
 #include <linux/amlogic/aml_dtvdemod.h>
 #include <linux/amlogic/aml_dvb_extern.h>
@@ -162,6 +163,21 @@ static int demod_detect(struct dvb_demod *demod)
 	return 0;
 }
 
+/* cfg.ts defaults to zero even when the DT property is absent. */
+static void gtx_set_ts_port(struct demod_ops *ops)
+{
+	struct dvb_frontend *fe = ops->fe;
+	struct device *dev = aml_get_dvb_extern_dev();
+	char property[32];
+	u32 port;
+
+	fe->legacy_ts_port_plus_one = 0;
+	snprintf(property, sizeof(property), "fe%d_ts", ops->index);
+	if (dev && !of_property_read_u32(dev->of_node, property, &port) &&
+	    port < 4)
+		fe->legacy_ts_port_plus_one = port + 1;
+}
+
 static int demod_register_frontend(struct dvb_demod *demod, bool regist)
 {
 	int ret = 0;
@@ -200,6 +216,8 @@ static int demod_register_frontend(struct dvb_demod *demod, bool regist)
 				demod->dvb_adapter = aml_dvb_get_adapter
 					(aml_get_dvb_extern_dev());
 			}
+			if (of_machine_is_compatible("gtmedia,gtx-combo"))
+				gtx_set_ts_port(ops);
 			ret = ops->module->register_frontend(
 					demod->dvb_adapter, ops->fe);
 			if (ret)

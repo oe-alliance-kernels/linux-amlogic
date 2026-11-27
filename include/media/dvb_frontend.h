@@ -714,6 +714,7 @@ struct dtv_frontend_properties {
  * @callback:		callback function used on some drivers to call
  *			either the tuner or the demodulator.
  * @id:			Frontend ID
+ * @legacy_ts_port_plus_one: Physical TS input plus one, or zero when unknown.
  * @exit:		Used to inform the DVB core that the frontend
  *			thread should exit (usually, means that the hardware
  *			got disconnected.
@@ -734,6 +735,7 @@ struct dvb_frontend {
 	int (*callback)(void *adapter_priv, int component, int cmd, int arg);
 	int id;
 	unsigned int exit;
+	u8 legacy_ts_port_plus_one;
 };
 
 /**
