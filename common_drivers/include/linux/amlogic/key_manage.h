@@ -39,5 +39,6 @@ extern struct unifykey_type uk_nand;
 
 int register_unifykey_types(struct unifykey_type *uk_type);
 int auto_attach(struct unifykey_type *uk_type);
+int aml_unifykey_get_mac(u8 *addr);
 
 #endif /*__KEYMANAGE__*/

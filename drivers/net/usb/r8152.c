@@ -27,6 +27,10 @@
 #include <linux/firmware.h>
 #include <crypto/hash.h>
 #include <linux/usb/r8152.h>
+#if IS_REACHABLE(CONFIG_AMLOGIC_EFUSE_UNIFYKEY) && IS_ENABLED(CONFIG_AMLOGIC_UNIFYKEY)
+#include <linux/amlogic/key_manage.h>
+#include <linux/of.h>
+#endif
 
 /* Information for net-next */
 #define NETNEXT_VERSION		"12"
@@ -1698,6 +1702,17 @@ static int determine_ethernet_addr(struct r8152 *tp, struct sockaddr *sa)
 		}
 	}
 
+#if IS_REACHABLE(CONFIG_AMLOGIC_EFUSE_UNIFYKEY) && IS_ENABLED(CONFIG_AMLOGIC_UNIFYKEY)
+	/* The GTX's RJ45 is wired to port 2 of the onboard hub. */
+	if ((ret < 0 || !is_valid_ether_addr(sa->sa_data)) &&
+	    of_machine_is_compatible("gtmedia,gtx-combo") &&
+	    of_device_is_compatible(tp->udev->bus->sysdev->of_node, "snps,dwc3-meson") &&
+	    le16_to_cpu(tp->udev->descriptor.idVendor) == 0x0bda &&
+	    le16_to_cpu(tp->udev->descriptor.idProduct) == 0x8153 &&
+	    !strcmp(tp->udev->devpath, "1.2") &&
+	    !aml_unifykey_get_mac(sa->sa_data))
+		return 0;
+#endif
 	if (ret < 0) {
 		netif_err(tp, probe, dev, "Get ether addr fail\n");
 	} else if (!is_valid_ether_addr(sa->sa_data)) {

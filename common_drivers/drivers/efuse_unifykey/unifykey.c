@@ -14,6 +14,7 @@
 #include <linux/uaccess.h>
 #include <linux/of.h>
 #include <linux/ctype.h>
+#include <linux/etherdevice.h>
 #include <linux/compat.h>
 #if defined(CONFIG_AMLOGIC_EFUSE)
 #include <linux/amlogic/efuse.h>
@@ -427,6 +428,32 @@ int key_unify_size(struct aml_uk_dev *ukdev, char *name, unsigned int *real)
 	return ret;
 }
 EXPORT_SYMBOL(key_unify_size);
+
+int aml_unifykey_get_mac(u8 *addr)
+{
+	struct aml_uk_dev *ukdev = get_ukdev();
+	/* A secure key read returns a SHA-256 digest regardless of the length. */
+	u8 data[SHA256_SUM_LEN] = {};
+	unsigned int size = 0, actual = 0;
+	int ret;
+
+	if (!ukdev || !ukdev->init_flag)
+		return -ENODEV;
+	ret = key_unify_size(ukdev, "mac", &size);
+	if (ret)
+		return ret;
+	if (size != ETH_ALEN && size != 17 && size != 18)
+		return -EINVAL;
+	ret = key_unify_read(ukdev, "mac", data, size, &actual);
+	if (ret || actual != size)
+		return ret ? ret : -EINVAL;
+	if (size == ETH_ALEN)
+		ether_addr_copy(addr, data);
+	else if (data[17] || !mac_pton(data, addr))
+		return -EINVAL;
+	return is_valid_ether_addr(addr) ? 0 : -EINVAL;
+}
+EXPORT_SYMBOL_GPL(aml_unifykey_get_mac);
 
 int key_unify_query(struct aml_uk_dev *ukdev, char *name,
 		    unsigned int *state, unsigned int *perm)
