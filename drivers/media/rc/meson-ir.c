@@ -275,6 +275,23 @@ static void meson_ir_shutdown(struct platform_device *pdev)
 
 	/* Set rate to default value */
 	meson_ir_set_mask(ir, IR_DEC_REG0, REG0_RATE_MASK, 0x13);
+	if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+		/*
+		 * The stock AO firmware polls the multi-format decoder after
+		 * Linux powers off. Raw edge IRQs cannot decode a NEC frame.
+		 * Install its 20 us hardware NEC timings before the handover.
+		 */
+		writel(0, ir->reg + IR_DEC_REG1);
+		writel((500 << 16) | 400, ir->reg + IR_DEC_LDR_ACTIVE);
+		writel((300 << 16) | 202, ir->reg + IR_DEC_LDR_IDLE);
+		writel((150 << 16) | 80, ir->reg + IR_DEC_LDR_REPEAT);
+		writel((72 << 16) | 40, ir->reg + IR_DEC_BIT_0);
+		writel((7U << 28) | (0xfa0 << 12) | 0x13, ir->reg + IR_DEC_REG0);
+		writel((134 << 20) | (90 << 10), ir->reg + IR_DEC_STATUS);
+		writel(DECODE_MODE_NEC, ir->reg + IR_DEC_REG2);
+		writel(0x9f00, ir->reg + IR_DEC_REG1);
+		meson_ir_get_reg(ir, IR_DEC_FRAME);
+	}
 
 	spin_unlock_irqrestore(&ir->lock, flags);
 }
