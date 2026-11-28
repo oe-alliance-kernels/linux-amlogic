@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* GTMedia GTX Combo four-character panel and its dedicated indicator segments. */
+/* GTMedia Combo four-character panels and their dedicated indicator segments. */
 #include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
@@ -10,7 +10,7 @@
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/of.h>
+#include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/proc_fs.h>
 #include <linux/reboot.h>
@@ -39,6 +39,16 @@ static const struct gtx_icon_desc {
 	{ "gtx::wifi",     2, 0x40 },
 	[GTX_RECORD_ICON] = { "gtx::rec", 3, 0x40 },
 	[GTX_USB_ICON] = { "gtx::usb", 4, 0x40 },
+};
+
+/* C20 front-panel legends; unused positions have no segment on this glass. */
+static const struct gtx_icon_desc gtcombo_icons[ARRAY_SIZE(gtx_icons)] = {
+	{ "gtcombo::iptv",    0, 0x01 },
+	{ "gtcombo::dvbs2",   0, 0x80 },
+	{ "gtcombo::wifi",    2, 0x40 },
+	{ "gtcombo::sd",      3, 0x40 },
+	[GTX_ETHERNET_ICON] = { "gtcombo::ethernet", 1, 0x40 },
+	[GTX_USB_ICON] = { "gtcombo::usb", 4, 0x40 },
 };
 
 struct gtx_panel;
@@ -288,7 +298,7 @@ static unsigned int gtx_setting_value(struct gtx_control *ctl)
 	case GTX_BRIGHTNESS: return p->brightness;
 	case GTX_KEEP_ON_POWEROFF: return p->keep_on_poweroff;
 	default:
-		icon = &gtx_icons[gtx_icon_index(ctl->id)];
+		icon = p->icons[gtx_icon_index(ctl->id)].desc;
 		return !!(p->symbols[icon->reg] & icon->mask);
 	}
 }
@@ -376,11 +386,14 @@ static void gtx_remove_proc(void *dir)
 static int gtx_panel_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
+	const struct gtx_icon_desc *icons = of_device_get_match_data(dev);
 	struct gtx_panel *p;
 	struct proc_dir_entry *lcd, *entry;
 	unsigned int i;
 	int ret;
 
+	if (!icons)
+		return -ENODEV;
 	p = kzalloc(sizeof(*p), GFP_KERNEL);
 	if (!p)
 		return -ENOMEM;
@@ -407,9 +420,11 @@ static int gtx_panel_probe(struct platform_device *pdev)
 	for (i = 0; i < ARRAY_SIZE(gtx_icons); i++) {
 		struct gtx_icon *icon = &p->icons[i];
 
+		if (!icons[i].name)
+			continue;
 		icon->panel = p;
-		icon->desc = &gtx_icons[i];
-		icon->led.name = gtx_icons[i].name;
+		icon->desc = &icons[i];
+		icon->led.name = icons[i].name;
 		icon->led.max_brightness = 1;
 		icon->led.brightness_set_blocking = gtx_icon_set;
 		ret = devm_led_classdev_register(dev, &icon->led);
@@ -424,6 +439,10 @@ static int gtx_panel_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 	for (i = 0; i < GTX_SETTINGS; i++) {
+		int index = gtx_icon_index(i);
+
+		if (index >= 0 && !p->icons[index].desc)
+			continue;
 		p->controls[i].id = i;
 		p->controls[i].panel = p;
 		entry = proc_create_data(gtx_proc_names[i], 0644,
@@ -474,7 +493,8 @@ static void gtx_panel_shutdown(struct platform_device *pdev)
 }
 
 static const struct of_device_id gtx_panel_ids[] = {
-	{ .compatible = "gtmedia,gtx-combo-tm1637" },
+	{ .compatible = "gtmedia,gtx-combo-tm1637", .data = gtx_icons },
+	{ .compatible = "gtmedia,gt-combo-tm1637", .data = gtcombo_icons },
 	{}
 };
 MODULE_DEVICE_TABLE(of, gtx_panel_ids);
