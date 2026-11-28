@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/gtmedia-combo.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/types.h>
@@ -734,7 +735,7 @@ static ssize_t phy_store(struct device *dev,
 				 struct device_attribute *attr,
 				 const char *buf, size_t count)
 {
-	bool gtx = of_machine_is_compatible("gtmedia,gtx-combo");
+	bool gtx = gtmedia_is_combo();
 	unsigned int mute_us;
 	int cnt = 0;
 	/*

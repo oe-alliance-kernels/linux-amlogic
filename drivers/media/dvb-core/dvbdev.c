@@ -19,6 +19,7 @@
 
 #define pr_fmt(fmt) "dvbdev: " fmt
 
+#include <linux/gtmedia-combo.h>
 #include <linux/types.h>
 #include <linux/errno.h>
 #include <linux/string.h>
@@ -992,7 +993,7 @@ int dvb_register_adapter(struct dvb_adapter *adap, const char *name,
 			 short *adapter_nums)
 {
 	int i, num;
-	int first = of_machine_is_compatible("gtmedia,gtx-combo") &&
+	int first = gtmedia_is_combo() &&
 		(!device || !of_device_is_compatible(device->of_node, "amlogic, dvb-demux"));
 
 	mutex_lock(&dvbdev_register_lock);
@@ -1206,7 +1207,7 @@ static int __init init_dvbdev(void)
 	}
 	dvb_class->dev_uevent = dvb_uevent;
 	dvb_class->devnode = dvb_devnode;
-	if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+	if (gtmedia_is_combo()) {
 		gtx_nim_proc = proc_create_single("bus/nim_sockets", 0444, NULL,
 						  gtx_nim_show);
 		if (!gtx_nim_proc)

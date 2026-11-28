@@ -7,6 +7,7 @@
 
 #include <linux/device.h>
 #include <linux/err.h>
+#include <linux/gtmedia-combo.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -275,7 +276,7 @@ static void meson_ir_shutdown(struct platform_device *pdev)
 
 	/* Set rate to default value */
 	meson_ir_set_mask(ir, IR_DEC_REG0, REG0_RATE_MASK, 0x13);
-	if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+	if (gtmedia_is_combo()) {
 		/*
 		 * The stock AO firmware polls the multi-format decoder after
 		 * Linux powers off. Raw edge IRQs cannot decode a NEC frame.

@@ -13,6 +13,7 @@
 #include <drm/drm_hdcp.h>
 #include <drm/drm_modeset_lock.h>
 
+#include <linux/gtmedia-combo.h>
 #include <linux/component.h>
 #include <linux/irq.h>
 #include <linux/io.h>
@@ -2577,7 +2578,7 @@ static void gtx_restore_osd_page(struct drm_device *drm)
 	int ret;
 
 	if (!IS_ENABLED(CONFIG_AMLOGIC_DRM_EMULATE_FBDEV) ||
-	    !of_machine_is_compatible("gtmedia,gtx-combo") ||
+	    !gtmedia_is_combo() ||
 	    !fbdev || !fbdev->base.fbdev)
 		return;
 

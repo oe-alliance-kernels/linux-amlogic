@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+#include "../../../../../common_drivers/arch/arm64/boot/dts/amlogic/sm1_s905x3_gtcombo.dts"
+
+/ {
+	compatible = "gtmedia,gt-combo", "amlogic, g12a";
+
+	aocec {
+		/* The standard CEC driver reads the controller selector as a u32. */
+		ee_cec = <1>;
+	};
+
+	dvb-extern {
+		tuner_num = <1>;
+		fe0_tuner0 = <0>;
+		tuner0_name = "m88tc6k";
+		tuner0_i2c_adap = <&i2c2>;
+		tuner0_i2c_addr = <0x64>;
+		tuner0_xtal = <1>;
+		tuner0_xtal_cap = <24>;
+	};
+
+	dvb-demux {
+		ts1 = "parallel";
+		ts1_control = <0>;
+		ts1_invert = <0>;
+	};
+
+	openvfd {
+		status = "disabled";
+	};
+
+	front-panel {
+		compatible = "gtmedia,gt-combo-tm1637";
+		clk-gpios = <&gpio_ao GPIOAO_2 GPIO_OPEN_DRAIN>;
+		dio-gpios = <&gpio_ao GPIOAO_3 GPIO_OPEN_DRAIN>;
+	};
+};
+
+/* The stock AC213 board uses AO PWM D at 1250 ns for the CPU supply. */
+&vddcpu0 {
+	pwms = <&pwm_AO_cd MESON_PWM_1 1250 0>;
+	max-duty-cycle = <1250>;
+	regulator-min-microvolt = <720000>;
+	regulator-max-microvolt = <1020000>;
+	voltage-table = <1020000 0>, <1010000 3>, <1000000 6>, <990000 10>, <980000 13>,
+		<970000 16>, <960000 20>, <950000 23>, <940000 26>, <930000 30>,
+		<920000 33>, <910000 36>, <900000 40>, <890000 43>, <880000 46>,
+		<870000 50>, <860000 53>, <850000 56>, <840000 60>, <830000 63>,
+		<820000 67>, <810000 70>, <800000 73>, <790000 76>, <780000 80>,
+		<770000 83>, <760000 86>, <750000 90>, <740000 93>, <730000 96>,
+		<720000 100>;
+};
+
+/* Android uses one shared operating-point table for all four CPUs. */
+&CPU0 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU1 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU2 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};
+
+&CPU3 {
+	/delete-property/ multi_tables_available;
+	operating-points-v2 = <&cpu_opp_table0>;
+};

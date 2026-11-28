@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/gtmedia-combo.h>
 #include <linux/of.h>
 #include <drm/drm.h>
 #include <drm/drmP.h>
@@ -262,7 +263,7 @@ static int am_meson_drm_fbdev_ioctl(struct fb_info *info,
 			//drm_wait_one_vblank(helper->dev, fbdev->modeset.crtc->index);
 			MESON_DRM_FBDEV("crtc is not set for plane [%d]\n", plane->index);
 		}
-	} else if (of_machine_is_compatible("gtmedia,gtx-combo")) {
+	} else if (gtmedia_is_combo()) {
 		ret = -ENOTTY;
 	}
 
@@ -498,7 +499,7 @@ static int am_meson_drm_fb_pan_display(struct fb_var_screeninfo *var,
 
 	if (fbdev->vscreen_info_changed) {
 		fbdev->vscreen_info_changed = false;
-		if (info->node != 0 || !of_machine_is_compatible("gtmedia,gtx-combo")) {
+		if (info->node != 0 || !gtmedia_is_combo()) {
 			DRM_INFO("%s, skip set_par's pan display\n", __func__);
 			return 0;
 		}
@@ -535,7 +536,7 @@ retry:
 	drm_mode_get_hv_timing(&mode_set->crtc->mode, &hdisplay, &vdisplay);
 	/* Scale the GTX primary OSD to the active HDMI mode on every page flip. */
 	if (hdisplay <= 0 || vdisplay <= 0 || (hdisplay < 3840 &&
-	    (info->node != 0 || !of_machine_is_compatible("gtmedia,gtx-combo")))) {
+	    (info->node != 0 || !gtmedia_is_combo()))) {
 		hdisplay = var->xres;
 		vdisplay = var->yres;
 	}
@@ -1323,7 +1324,7 @@ struct meson_drm_fbdev *am_meson_create_drm_fbdev(struct drm_device *dev,
 				continue;
 			}
 		}
-		if (!fbinfo->node && of_machine_is_compatible("gtmedia,gtx-combo")) {
+		if (!fbinfo->node && gtmedia_is_combo()) {
 			ret = sysfs_create_group(&fbinfo->dev->kobj, &gtx_osd_group);
 			if (ret)
 				DRM_ERROR("GTX OSD controls: %d\n", ret);
@@ -1421,7 +1422,7 @@ void am_meson_drm_fbdev_fini(struct drm_device *dev)
 
 		fbinfo = helper->fbdev;
 		if (fbinfo && fbinfo->dev) {
-			if (!fbinfo->node && of_machine_is_compatible("gtmedia,gtx-combo"))
+			if (!fbinfo->node && gtmedia_is_combo())
 				sysfs_remove_group(&fbinfo->dev->kobj, &gtx_osd_group);
 			for (i = 0; i < ARRAY_SIZE(fbdev_device_attrs); i++) {
 				device_remove_file(fbinfo->dev,

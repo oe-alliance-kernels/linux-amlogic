@@ -3,6 +3,7 @@
  * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
  */
 
+#include <linux/gtmedia-combo.h>
 #include <linux/of.h>
 #include <linux/amlogic/aml_demod_common.h>
 #include <linux/amlogic/aml_dtvdemod.h>
@@ -216,7 +217,7 @@ static int demod_register_frontend(struct dvb_demod *demod, bool regist)
 				demod->dvb_adapter = aml_dvb_get_adapter
 					(aml_get_dvb_extern_dev());
 			}
-			if (of_machine_is_compatible("gtmedia,gtx-combo"))
+			if (gtmedia_is_combo())
 				gtx_set_ts_port(ops);
 			ret = ops->module->register_frontend(
 					demod->dvb_adapter, ops->fe);

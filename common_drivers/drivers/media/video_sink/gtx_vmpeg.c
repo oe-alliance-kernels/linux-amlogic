@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Read-only Enigma2 status for the primary Amlogic VFM receiver. */
+#include <linux/gtmedia-combo.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
@@ -145,7 +146,7 @@ static int __init gtx_vmpeg_init(void)
 	struct proc_dir_entry *vmpeg, *primary;
 	unsigned long i;
 
-	if (!of_machine_is_compatible("gtmedia,gtx-combo"))
+	if (!gtmedia_is_combo())
 		return 0;
 	/* The GTX platform driver creates /proc/stb in its device_initcall. */
 	vmpeg = proc_mkdir("stb/vmpeg", NULL);
