@@ -297,6 +297,12 @@ static bool is_amdv_output_dv(void)
 	       mode != AMDV_OUTPUT_MODE_SDR8;
 }
 
+/* Y420VDB requires 4:2:0 for this VIC. Y420CMDB only adds it as an option. */
+static bool meson_hdmitx_y420_only(const struct rx_cap *cap, enum hdmi_vic vic)
+{
+	return (unsigned int)vic < 256 && test_bit(vic, cap->y420_only);
+}
+
 static int meson_hdmitx_decide_color_attr
 	(struct hdmitx_common *common, struct am_meson_crtc_state *crtc_state,
 	struct hdmitx_color_attr *attr, u64 sequence_id)
@@ -346,12 +352,8 @@ static int meson_hdmitx_decide_color_attr
 		    strstr(common->fmt_attr, "422") == NULL &&
 		    strstr(common->fmt_attr, "444") == NULL) {
 			if (is_hdmi4k_support_420(vic & 0xff)) {
-				/*
-				* Use YCbCr 4:2:2 when supported by the sink,
-				* otherwise retain the existing YCbCr 4:2:0
-				* behaviour.
-				*/
-				if (is_support_y422(&common->rxcap))
+				if (!meson_hdmitx_y420_only(&common->rxcap, vic) &&
+				    is_support_y422(&common->rxcap))
 					attr->colorformat = HDMI_COLORSPACE_YUV422;
 				else
 					attr->colorformat = HDMI_COLORSPACE_YUV420;
@@ -1913,7 +1915,13 @@ void meson_hdmitx_encoder_atomic_mode_set(struct drm_encoder *encoder,
 	}
 
 	if (!hdmitx_state->color_force) {
-		if (attr->colorformat != HDMI_COLORSPACE_RESERVED6) {
+		/* A cached format from the previous mode or sink may no longer fit. */
+		if (meson_hdmitx_y420_only(&tx_comm->rxcap, vic) &&
+		    !is_amdv_output_dv() &&
+		    (attr->colorformat != HDMI_COLORSPACE_YUV420 ||
+		     (attr->bitdepth > 8 && !tx_comm->rxcap.dc_30bit_420))) {
+			update_attr = true;
+		} else if (attr->colorformat != HDMI_COLORSPACE_RESERVED6) {
 			if (meson_hdmitx_test_color_attr(tx_comm, meson_crtc_state,
 				attr, sequence_id)) {
 				update_attr = false;
