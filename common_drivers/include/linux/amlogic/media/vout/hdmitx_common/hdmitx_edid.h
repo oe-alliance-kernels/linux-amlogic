@@ -5,6 +5,7 @@
 #ifndef __HDMITX_EDID_H_
 #define __HDMITX_EDID_H_
 
+#include <linux/bitmap.h>
 #include "hdmitx_edid_header.h"
 
 struct hdmitx_common;
@@ -98,6 +99,7 @@ struct rx_cap {
 	u32 VIC[VIC_MAX_NUM];
 	u32 SVD_VIC[SVD_VIC_MAX_NUM]; /* used to store SVD in VDB */
 	u32 y420_vic[Y420_VIC_MAX_NUM];
+	DECLARE_BITMAP(y420_only, 256); /* CTA Y420VDB, indexed by the 8-bit VIC */
 	u32 VIC_count;
 	u32 SVD_VIC_count;
 	u32 native_vic;

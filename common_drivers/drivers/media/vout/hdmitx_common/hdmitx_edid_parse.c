@@ -968,6 +968,7 @@ static int edid_parsingy420vdb(struct rx_cap *prxcap, u8 *buf)
 			if (hdmitx_mode_validate_y420_vic(buf[pos])) {
 				store_cea_idx(prxcap, buf[pos]);
 				store_y420_idx(prxcap, buf[pos]);
+				__set_bit(buf[pos], prxcap->y420_only);
 			}
 		}
 		pos++;
