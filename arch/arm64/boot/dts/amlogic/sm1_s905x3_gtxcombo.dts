@@ -124,6 +124,11 @@
 	status = "disabled";
 };
 
+/* Without the internal MAC the PHY multiplexer only waits and logs forever. */
+&eth_phy {
+	status = "disabled";
+};
+
 &amhdmitx {
 	vend_data {
 		product_desc = "GTX Combo";
