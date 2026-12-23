@@ -1408,6 +1408,12 @@ void tsync_pcr_avevent_locked(enum avevent_e event, u32 param)
 		tsync_pcr_vpause_flag = 0;
 		tsync_pcr_vstart_flag = 0;
 		tsync_pcr_inited_flag = 0;
+		/* a jump of the pictures at the end of a service leaves the
+		 * clock with them: the next service runs by its PCR again,
+		 * its audio comes before its first picture
+		 */
+		if (!tsync_disable_demux_pcr)
+			tsync_use_demux_pcr = 1;
 		wait_pcr_count = 0;
 
 		pr_info("wait_pcr_count = 0\n");
