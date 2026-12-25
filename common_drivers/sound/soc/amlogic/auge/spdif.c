@@ -2302,13 +2302,23 @@ int aml_spdif_get_pts(u64 *pts)
 }
 EXPORT_SYMBOL(aml_spdif_get_pts);
 
+/* only the rates: the clocks run already, and the trim comes twice a
+ * second, too often for a log line
+ */
 static void aml_spdif_avsync_set_ppm(void *priv, int ppm)
 {
 	struct aml_spdif *spdif = priv;
 	unsigned int freq = spdif->standard_sysclk;
+	unsigned int mpll_freq;
 
-	if (freq)
-		aml_set_spdifclk(spdif, freq + div_s64((s64)freq * ppm, 1000000), true);
+	if (!freq)
+		return;
+	freq += (int)div_s64((s64)freq * ppm, 1000000);
+	mpll_freq = freq * mpll2sys_clk_ratio_by_type(spdif->codec_type);
+	while (mpll_freq > AML_MPLL_FREQ_MAX)
+		mpll_freq >>= 1;
+	clk_set_rate(spdif->sysclk, mpll_freq);
+	clk_set_rate(spdif->clk_spdifout, freq);
 }
 
 static const struct aml_avsync_ops aml_spdif_avsync_ops = {
