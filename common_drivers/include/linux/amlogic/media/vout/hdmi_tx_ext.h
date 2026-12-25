@@ -19,6 +19,9 @@
 #define HDMITX_UNPLUG			2
 #define HDMITX_PHY_ADDR_VALID		3
 #define HDMITX_KSVLIST	4
+/* transmitter switched off or on through the phy attribute */
+#define HDMITX_PHY_OFF			5
+#define HDMITX_PHY_ON			6
 
 enum hdcp_ver_e {
 	HDCPVER_NONE = 0,

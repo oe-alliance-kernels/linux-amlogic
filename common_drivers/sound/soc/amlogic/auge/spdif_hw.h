@@ -13,6 +13,9 @@
 void aml_spdifin_chnum_en(struct aml_audio_controller *actrl,
 			  int index,
 			  bool is_enable);
+extern bool spdifout_off;
+bool aml_spdif_out_enabled(struct aml_audio_controller *actrl, int index);
+
 void aml_spdif_enable(struct aml_audio_controller *actrl,
 	int stream,
 	int index,
