@@ -763,6 +763,9 @@ static enum hdmi_audio_sampsize aud_size_map(u32 bits)
 	return SS_MAX;
 }
 
+/* the PCM was prepared again, the parameters that follow decide */
+static bool aud_prepared;
+
 static bool hdmitx_set_i2s_mask(struct aud_para *tx_aud_param, char ch_num, char ch_msk)
 {
 	unsigned int update_flag;
@@ -790,19 +793,38 @@ void hdmitx_audio_notify_callback(struct hdmitx_common *tx_comm,
 	struct aud_para *aud_param = (struct aud_para *)para;
 	enum hdmi_audio_fs n_rate = aud_samp_rate_map(aud_param->rate);
 	enum hdmi_audio_sampsize n_size = aud_size_map(aud_param->size);
+	bool i2s_changed;
 
+	/*
+	 * A flush or a channel change prepares the PCM again with the same
+	 * parameters. Stopping the samples and the ACR packets for it makes
+	 * the sink lock on the audio anew, which an AV receiver or an HDMI
+	 * splitter takes seconds for. They stop only when the parameters
+	 * that follow differ, as the 4.9 driver did.
+	 */
 	if (aud_param->prepare) {
-		hdmitx_hw_cntl_misc(tx_hw_base, MISC_AUDIO_ACR_CTRL, 0);
-		hdmitx_hw_cntl_misc(tx_hw_base, MISC_AUDIO_PREPARE, 0);
-		tx_aud_param->type = CT_PREPARE;
+		aud_prepared = true;
 		HDMITX_INFO("%s[%d] audio prepare\n", __func__, __LINE__);
 		return;
 	}
 	HDMITX_INFO("%s[%d] type:%lu rate:%d size:%d chs:%d i2s_ch_mask:%d aud_src_if:%d\n",
 		__func__, __LINE__, cmd, n_rate, n_size, aud_param->chs,
 		aud_param->i2s_ch_mask, aud_param->aud_src_if);
-	/* no need check audio parameters changing, update hdmitx audio hw */
-	hdmitx_set_i2s_mask(tx_aud_param, aud_param->chs, aud_param->i2s_ch_mask);
+	i2s_changed = hdmitx_set_i2s_mask(tx_aud_param, aud_param->chs, aud_param->i2s_ch_mask);
+	if (aud_prepared) {
+		aud_prepared = false;
+		if (!i2s_changed && tx_aud_param->type == cmd &&
+		    tx_aud_param->rate == n_rate && tx_aud_param->size == n_size &&
+		    tx_aud_param->chs == aud_param->chs - 1 &&
+		    tx_aud_param->aud_src_if == aud_param->aud_src_if &&
+		    tx_aud_param->chmap_layout == aud_param->chmap_layout &&
+		    !memcmp(tx_aud_param->status, aud_param->status, sizeof(aud_param->status))) {
+			HDMITX_INFO("audio param unchanged\n");
+			return;
+		}
+		hdmitx_hw_cntl_misc(tx_hw_base, MISC_AUDIO_ACR_CTRL, 0);
+		hdmitx_hw_cntl_misc(tx_hw_base, MISC_AUDIO_PREPARE, 0);
+	}
 
 	tx_aud_param->rate = n_rate;
 	tx_aud_param->type = cmd;
