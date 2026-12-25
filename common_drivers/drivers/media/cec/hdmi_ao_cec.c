@@ -100,6 +100,8 @@ static int hdmitx_notify_callback(struct notifier_block *block,
 		ret = NOTIFY_OK;
 		break;
 	case HDMITX_PHY_ADDR_VALID:
+	case HDMITX_PHY_OFF:
+	case HDMITX_PHY_ON:
 		break;
 	default:
 		CEC_ERR("[%s] unsupported notify:%ld\n", __func__, cmd);

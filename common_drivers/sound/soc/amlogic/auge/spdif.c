@@ -18,6 +18,7 @@
 #include <linux/of_platform.h>
 #include <linux/clk.h>
 #include <linux/pinctrl/consumer.h>
+#include <linux/amlogic/media/vout/hdmi_tx_ext.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/initval.h>
@@ -52,6 +53,7 @@
 #include "avsync.h"
 
 struct aml_spdif *spdif_priv[2];
+static void aml_spdif_hdmitx_register(void);
 
 static int aml_dai_set_spdif_sysclk(struct snd_soc_dai *cpu_dai,
 				int clk_id, unsigned int freq, int dir);
@@ -1433,6 +1435,7 @@ static int aml_dai_spdif_startup(struct snd_pcm_substream *substream,
 	struct aml_spdif *p_spdif = snd_soc_dai_get_drvdata(cpu_dai);
 	int ret;
 
+	aml_spdif_hdmitx_register();
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		/* enable clock gate */
 		ret = clk_prepare_enable(p_spdif->gate_spdifout);
@@ -1679,8 +1682,9 @@ static int aml_dai_spdif_trigger(struct snd_pcm_substream *substream, int cmd,
 			dev_dbg(substream->pcm->card->dev,
 				 "S/PDIF[%d] Playback enable\n",
 				 p_spdif->id);
-			aml_spdif_enable(p_spdif->actrl,
-			    substream->stream, p_spdif->id, true);
+			if (!READ_ONCE(spdifout_off))
+				aml_spdif_enable(p_spdif->actrl,
+				    substream->stream, p_spdif->id, true);
 			if (p_spdif->samesource_sel != SHAREBUFFER_NONE)
 				spdif_sharebuffer_trigger(p_spdif, runtime->channels, cmd);
 
@@ -2436,6 +2440,7 @@ static int aml_spdif_platform_probe(struct platform_device *pdev)
 	spdif_priv[aml_spdif->id] = aml_spdif;
 	if (aml_spdif->id == 0)
 		INIT_DELAYED_WORK(&aml_spdif->rx_stable_dwork, rx_stable_dwork_func);
+	aml_spdif_hdmitx_register();
 
 	return 0;
 }
@@ -2470,3 +2475,69 @@ MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:" DRV_NAME);
 MODULE_DEVICE_TABLE(of, aml_spdif_device_id);
 #endif
+
+/* off stops both outputs and parks the optical pin where the board has a
+ * mute state for it, so a receiver sees no signal and can go to standby;
+ * on restarts the continuous outputs that ran before
+ */
+static void aml_spdif_set_output(bool on)
+{
+	static DEFINE_MUTEX(lock);
+	static bool was_on[ARRAY_SIZE(spdif_priv)];
+	struct pinctrl_state *pstate;
+	struct aml_spdif *p_spdif;
+	bool was_off;
+	int i;
+
+	mutex_lock(&lock);
+	was_off = spdifout_off;
+	WRITE_ONCE(spdifout_off, !on);
+	for (i = 0; i < ARRAY_SIZE(spdif_priv); i++) {
+		p_spdif = spdif_priv[i];
+		if (!p_spdif)
+			continue;
+		if (!IS_ERR_OR_NULL(p_spdif->pin_ctl) &&
+		    !IS_ERR_OR_NULL(pinctrl_lookup_state(p_spdif->pin_ctl,
+							 "spdif_pins_mute"))) {
+			pstate = pinctrl_lookup_state(p_spdif->pin_ctl,
+						      on ? "spdif_pins" :
+						      "spdif_pins_mute");
+			if (!IS_ERR_OR_NULL(pstate))
+				pinctrl_select_state(p_spdif->pin_ctl, pstate);
+		}
+		if (!on && !was_off)
+			was_on[i] = aml_spdif_out_enabled(p_spdif->actrl,
+							  p_spdif->id);
+		if (!on || (p_spdif->clk_cont && was_on[i]))
+			aml_spdif_enable(p_spdif->actrl,
+					 SNDRV_PCM_STREAM_PLAYBACK,
+					 p_spdif->id, on);
+	}
+	mutex_unlock(&lock);
+}
+
+/* the outputs follow the HDMI transmitter, which is off in standby */
+static int aml_spdif_hdmitx_notify(struct notifier_block *nb,
+				   unsigned long cmd, void *arg)
+{
+	if (cmd != HDMITX_PHY_OFF && cmd != HDMITX_PHY_ON)
+		return NOTIFY_DONE;
+	aml_spdif_set_output(cmd == HDMITX_PHY_ON);
+	return NOTIFY_OK;
+}
+
+static struct notifier_block aml_spdif_hdmitx_nb = {
+	.notifier_call = aml_spdif_hdmitx_notify,
+};
+
+/* the transmitter may come up after the S/PDIF outputs */
+static void aml_spdif_hdmitx_register(void)
+{
+	static DEFINE_MUTEX(lock);
+	static bool registered;
+
+	mutex_lock(&lock);
+	if (!registered)
+		registered = !hdmitx_event_notifier_regist(&aml_spdif_hdmitx_nb);
+	mutex_unlock(&lock);
+}

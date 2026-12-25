@@ -786,6 +786,10 @@ static ssize_t phy_store(struct device *dev,
 	} else {
 		HDMITX_INFO("set phy wrong: %s\n", buf);
 	}
+	if (buf[0] == '0' || buf[0] == '1')
+		hdmitx_event_mgr_notify(global_tx_common->event_mgr,
+					buf[0] == '0' ? HDMITX_PHY_OFF : HDMITX_PHY_ON,
+					NULL);
 	if (gtx)
 		mutex_unlock(&global_tx_common->hdmimode_mutex);
 	return count;

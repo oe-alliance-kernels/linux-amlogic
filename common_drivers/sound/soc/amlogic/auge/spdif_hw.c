@@ -30,6 +30,9 @@ void aml_spdifin_chnum_en(struct aml_audio_controller *actrl,
 		aml_audiobus_read(actrl, reg));
 }
 
+/* both outputs held off, set by aml_spdif_set_output() */
+bool spdifout_off;
+
 void aml_spdif_enable(struct aml_audio_controller *actrl,
 	int stream,
 	int index,
@@ -50,6 +53,15 @@ void aml_spdif_enable(struct aml_audio_controller *actrl,
 		aml_audiobus_update_bits(actrl,
 			EE_AUDIO_SPDIFIN_CTRL0, 1 << 31, is_enable << 31);
 	}
+}
+
+bool aml_spdif_out_enabled(struct aml_audio_controller *actrl, int index)
+{
+	unsigned int offset, reg;
+
+	offset = EE_AUDIO_SPDIFOUT_B_CTRL0 - EE_AUDIO_SPDIFOUT_CTRL0;
+	reg = EE_AUDIO_SPDIFOUT_CTRL0 + offset * index;
+	return !!(aml_audiobus_read(actrl, reg) & (1 << 31));
 }
 
 int aml_spdif_out_get_mute(struct aml_audio_controller *actrl, int index)
@@ -457,6 +469,8 @@ void spdifout_enable(int spdif_id, bool is_enable, bool reenable)
 		 */
 		return;
 	}
+	if (READ_ONCE(spdifout_off))
+		return;
 	offset = EE_AUDIO_SPDIFOUT_B_CTRL0 - EE_AUDIO_SPDIFOUT_CTRL0;
 	reg = EE_AUDIO_SPDIFOUT_CTRL0 + offset * spdif_id;
 
