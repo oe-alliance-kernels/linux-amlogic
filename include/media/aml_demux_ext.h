@@ -50,4 +50,7 @@ struct dmx_demux_ext {
 		void *info);
 };
 
+/* a demux driver sets the clock of its dvr path for DMX_SET_PCR */
+void dmxdev_pcr_set_register(int (*set)(struct dmx_demux *demux, u32 pcr));
+
 #endif

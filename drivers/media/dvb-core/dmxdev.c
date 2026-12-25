@@ -59,6 +59,15 @@ int dmxdev_audio_sink_register(const struct dmxdev_audio_sink *sink)
 }
 EXPORT_SYMBOL(dmxdev_audio_sink_register);
 
+/* demux driver that sets the clock of its dvr path */
+static int (*dmxdev_pcr_set)(struct dmx_demux *demux, u32 pcr);
+
+void dmxdev_pcr_set_register(int (*set)(struct dmx_demux *demux, u32 pcr))
+{
+	WRITE_ONCE(dmxdev_pcr_set, set);
+}
+EXPORT_SYMBOL(dmxdev_pcr_set_register);
+
 /* audio decoder index of a PES filter, -1 if it does not feed one there */
 static int dvb_dmxdev_audio_index(struct dmxdev_filter *filter)
 {
@@ -1106,6 +1115,13 @@ dvb_demux_read(struct file *file, char __user *buf, size_t count,
 /* Legacy Enigma2 ABI, with a pointer to a 32-bit source selector. */
 #define DMX_SET_SOURCE_LEGACY _IOW('o', 49, int)
 
+/* Dream demux ABI: set the clock of the dvr path, pcr / base in 90 kHz */
+struct dmx_set_pcr {
+	__u64 pcr;
+	__u64 base;
+};
+#define DMX_SET_PCR _IOW('o', 55, struct dmx_set_pcr)
+
 static int dvb_demux_do_ioctl(struct file *file,
 			      unsigned int cmd, void *parg)
 {
@@ -1392,6 +1408,17 @@ static int dvb_demux_do_ioctl(struct file *file,
 		ret = dmx_ext->decode_info_64bits(dmxdev->demux, parg);
 		break;
 #endif
+
+	case DMX_SET_PCR: {
+		struct dmx_set_pcr *p = parg;
+		int (*set)(struct dmx_demux *demux, u32 pcr) =
+			READ_ONCE(dmxdev_pcr_set);
+
+		ret = set ? set(dmxdev->demux,
+				(u32)div64_u64(p->pcr, p->base ? p->base : 1)) :
+			-EINVAL;
+		break;
+	}
 
 	case DMX_ADD_PID:
 		if (mutex_lock_interruptible(&dmxdevfilter->mutex)) {
