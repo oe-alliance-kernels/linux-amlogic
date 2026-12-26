@@ -3813,13 +3813,17 @@ void sdio_reinit(void)
 	if (sdio_host) {
 		struct mmc_ios *ios = &sdio_host->ios;
 
-		if (sdio_host->card) {
+		if (sdio_host->card && sdio_host->card->sdio_funcs) {
 			if (ios)
 				ios->timing = 0;
 			sdio_reset_comm(sdio_host->card);
-		}
-		else
+		} else {
+			/* a failed scan can leave a card without functions: scan again */
+			if (sdio_host->card)
+				pr_warn("%s: card without functions, scanning again\n",
+					mmc_hostname(sdio_host));
 			sdio_rescan(sdio_host);
+		}
 	} else {
 		pr_info("Error: sdio_host is NULL\n");
 	}
