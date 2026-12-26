@@ -3188,6 +3188,100 @@ int amvecm_update(u8 layer_id, u8 path_index, struct vframe_s *vf)
 #endif
 }
 
+/*
+ * The PiP layer has no tsync: pace it by the frame PTS against a clock that
+ * starts with the first frame. Decoders hand frames over in bursts, so the
+ * clock lags the first frame and moves on late frames instead of dropping
+ * them; it restarts on PTS jumps. Frames without PTS are shown one per vsync.
+ * A PiP of the main stream follows the main clock instead, as tsync does. The
+ * decoder may start the PiP PTS at 0; the feeder reports the stream PTS of
+ * that first frame in pip_pts_stream_base.
+ */
+#ifndef MODULE
+/* the parameters where the DreamOne has them, as the feeder expects */
+#undef MODULE_PARAM_PREFIX
+#define MODULE_PARAM_PREFIX "amvideo."
+#endif
+static bool pip_pts_pacing = true;
+module_param(pip_pts_pacing, bool, 0644);
+MODULE_PARM_DESC(pip_pts_pacing, "pace the PiP layer by frame PTS");
+
+#define PIP_PTS_RESYNC (90000 * 2)
+#define PIP_PTS_DELAY 9000
+static u32 pip_pts_base;
+static s64 pip_time_base;
+static bool pip_clock_valid, pip_last_valid;
+static u32 pip_last_pts, pip_last_dur;
+static unsigned int pip_diag;
+module_param(pip_diag, uint, 0664);
+static unsigned int pip_pts_stream_base;
+module_param(pip_pts_stream_base, uint, 0664);
+MODULE_PARM_DESC(pip_pts_stream_base, "stream PTS of the first PiP frame");
+static int pip_sync_offset;
+module_param(pip_sync_offset, int, 0664);
+MODULE_PARM_DESC(pip_sync_offset,
+	"show a PiP of the main stream earlier by this many 90 kHz ticks");
+#ifndef MODULE
+#undef MODULE_PARAM_PREFIX
+#define MODULE_PARAM_PREFIX KBUILD_MODNAME "."
+#endif
+
+static bool pip_frame_due(struct vframe_s *vf, bool slip)
+{
+	s64 now, ahead;
+	s32 lead;
+	u32 pts;
+	bool due;
+
+	if (!vf)
+		return false;
+	if (!pip_pts_pacing)
+		return true;
+	now = div_s64(ktime_to_us(ktime_get()) * 9, 100);
+	pts = vf->pts;
+	if (!pts) {
+		/* fields and frames without PTS follow the previous one */
+		if (!pip_last_valid)
+			return slip;
+		pts = pip_last_pts + pip_last_dur;
+	}
+	lead = (s32)(pts - timestamp_pcrscr_get());
+	if (pip_pts_stream_base &&
+	    (lead >= PIP_PTS_RESYNC || lead <= -PIP_PTS_RESYNC))
+		lead = (s32)(pts + pip_pts_stream_base -
+			     timestamp_pcrscr_get());
+	if (timestamp_pcrscr_enable_state() &&
+	    lead < PIP_PTS_RESYNC && lead > -PIP_PTS_RESYNC) {
+		/* same time base as the main picture */
+		ahead = lead - pip_sync_offset;
+		pip_clock_valid = false;
+	} else {
+		ahead = (s32)(pts - pip_pts_base) - (now - pip_time_base);
+		if (!pip_clock_valid ||
+		    ahead > PIP_PTS_RESYNC || ahead < -PIP_PTS_RESYNC) {
+			pip_pts_base = pts;
+			pip_time_base = now + PIP_PTS_DELAY;
+			pip_clock_valid = true;
+			ahead = PIP_PTS_DELAY;
+		} else if (slip && ahead < -900) {
+			pip_time_base += 900 - ahead;
+			ahead = 900;
+		}
+	}
+	/* due within half a 50 Hz period */
+	due = ahead <= 900;
+	if (pip_diag)
+		pr_info("pipdiag pts=%u vpts=%u dur=%u type=0x%x ahead=%lld due=%d slip=%d\n",
+			pts, vf->pts, vf->duration, vf->type, ahead, due, slip);
+	if (due) {
+		pip_last_valid = true;
+		pip_last_pts = pts;
+		/* vframe duration is in 1/96000 s */
+		pip_last_dur = vf->duration ? vf->duration * 15 / 16 : 1800;
+	}
+	return due;
+}
+
 static struct vframe_s *do_pipx_toggle_frame
 	(u8 path_index,
 	struct path_id_s *path_id)
@@ -3200,6 +3294,8 @@ static struct vframe_s *do_pipx_toggle_frame
 	s32 vd1_path_id, vd2_path_id, vd3_path_id;
 
 	vf = video_vf_peek(path_index);
+	if (path_index == 1 && !pip_loop && !pip_frame_due(vf, true))
+		vf = NULL;
 	video_get_vf_cnt[path_index] = 0;
 	vd1_path_id = path_id->vd1_path_id;
 	vd2_path_id = path_id->vd2_path_id;
@@ -3270,6 +3366,8 @@ static struct vframe_s *do_pipx_toggle_frame
 			}
 		}
 		vf = video_vf_peek(path_index);
+		if (path_index == 1 && !pip_loop && !pip_frame_due(vf, false))
+			break;
 	}
 
 	/* vsync_notify_videosync(); */
@@ -5778,6 +5876,10 @@ static void pipx_vf_unreg_provider(u8 path_index)
 	int i;
 #endif
 
+	if (path_index == 1) {
+		pip_clock_valid = false;
+		pip_last_valid = false;
+	}
 	atomic_inc(&video_unreg_flag);
 	while (atomic_read(&video_inirq_flag) > 0)
 		schedule();
