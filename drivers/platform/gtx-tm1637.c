@@ -16,12 +16,17 @@
 #include <linux/reboot.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include <linux/workqueue.h>
 
 #define GTX_DIGITS 4
 #define TM1637_REGISTERS 6
 #define GTX_ETHERNET_ICON 6
 #define GTX_RECORD_ICON 8
 #define GTX_USB_ICON 9
+#define GTX_SPINNER_MS 200
+
+/* One bar per digit moving top, middle, bottom, middle: a, g, d, g. */
+static const u8 gtx_wave[] = { 0x01, 0x20, 0x04, 0x20 };
 
 static SEG7_DEFAULT_MAP(gtx_char_map);
 
@@ -81,6 +86,10 @@ struct gtx_panel {
 	unsigned int brightness;
 	bool powered, show_symbols, keep_on_poweroff;
 	bool online;
+	/* Boot spinner until the first text arrives on /dev/dbox/lcd0. */
+	struct delayed_work spinner;
+	unsigned int spin_step;
+	bool spinning;
 };
 
 static void gtx_format(const u8 *input, size_t count, u8 *text)
@@ -185,6 +194,32 @@ static int gtx_update(struct gtx_panel *p, const u8 *text, const u8 *symbols)
 	return ret;
 }
 
+static void gtx_spin(struct work_struct *work)
+{
+	struct gtx_panel *p = container_of(to_delayed_work(work), struct gtx_panel, spinner);
+	u8 text[TM1637_REGISTERS] = {};
+	unsigned int i;
+
+	mutex_lock(&p->lock);
+	if (p->spinning) {
+		/* Each digit lags one step behind its left neighbour, so the wave runs left to right. */
+		for (i = 0; i < GTX_DIGITS; i++)
+			text[GTX_DIGITS - i] = gtx_wave[(p->spin_step + ARRAY_SIZE(gtx_wave) - i % ARRAY_SIZE(gtx_wave)) % ARRAY_SIZE(gtx_wave)];
+		p->spin_step = (p->spin_step + 1) % ARRAY_SIZE(gtx_wave);
+		gtx_update(p, text, p->symbols);
+		schedule_delayed_work(&p->spinner, msecs_to_jiffies(GTX_SPINNER_MS));
+	}
+	mutex_unlock(&p->lock);
+}
+
+static void gtx_stop_spinner(struct gtx_panel *p)
+{
+	mutex_lock(&p->lock);
+	p->spinning = false;
+	mutex_unlock(&p->lock);
+	cancel_delayed_work_sync(&p->spinner);
+}
+
 static void gtx_panel_free(struct kref *ref)
 {
 	kfree(container_of(ref, struct gtx_panel, ref));
@@ -227,6 +262,7 @@ static ssize_t gtx_write(struct file *file, const char __user *buf, size_t count
 		return -EFAULT;
 	gtx_format(input, length, text);
 	mutex_lock(&p->lock);
+	p->spinning = false;
 	ret = p->online ? gtx_update(p, text, p->symbols) : -ENODEV;
 	if (!ret)
 		memcpy(p->text, text, sizeof(text));
@@ -443,9 +479,13 @@ static int gtx_panel_probe(struct platform_device *pdev)
 	p->misc.parent = dev;
 	p->misc.fops = &gtx_fops;
 	ret = misc_register(&p->misc);
-	if (!ret)
-		platform_set_drvdata(pdev, p);
-	return ret;
+	if (ret)
+		return ret;
+	platform_set_drvdata(pdev, p);
+	INIT_DELAYED_WORK(&p->spinner, gtx_spin);
+	p->spinning = true;
+	schedule_delayed_work(&p->spinner, 0);
+	return 0;
 }
 
 static int gtx_panel_remove(struct platform_device *pdev)
@@ -453,6 +493,7 @@ static int gtx_panel_remove(struct platform_device *pdev)
 	struct gtx_panel *p = platform_get_drvdata(pdev);
 	const u8 display_off = 0x80;
 
+	gtx_stop_spinner(p);
 	misc_deregister(&p->misc);
 	mutex_lock(&p->lock);
 	p->online = false;
@@ -466,6 +507,7 @@ static void gtx_panel_shutdown(struct platform_device *pdev)
 	struct gtx_panel *p = platform_get_drvdata(pdev);
 	const u8 display_off = 0x80;
 
+	gtx_stop_spinner(p);
 	mutex_lock(&p->lock);
 	if (system_state == SYSTEM_POWER_OFF && !p->keep_on_poweroff &&
 	    gtx_transfer(p, &display_off, 1))
