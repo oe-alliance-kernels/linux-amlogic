@@ -596,6 +596,44 @@ static void last_sector_hacks(struct us_data *us, struct scsi_cmnd *srb)
 }
 
 /*
+ * The VIA VL715 SATA bridge (2109:0715) of the GTX Combo bay can stall
+ * until the SCSI timeout when an ATA pass-through command asks for the
+ * ATA registers back (CK_COND), as ata_id does with IDENTIFY. Send
+ * IDENTIFY without CK_COND and report the registers of a good command.
+ */
+static bool vl715_identify_ck_cond(struct scsi_cmnd *srb, struct us_data *us)
+{
+	struct usb_device_descriptor *d = &us->pusb_dev->descriptor;
+	u8 cmd;
+
+	if (le16_to_cpu(d->idVendor) != 0x2109 || le16_to_cpu(d->idProduct) != 0x0715)
+		return false;
+	if (srb->cmnd[0] == ATA_12)
+		cmd = srb->cmnd[9];
+	else if (srb->cmnd[0] == ATA_16)
+		cmd = srb->cmnd[14];
+	else
+		return false;
+	return (cmd == 0xec || cmd == 0xa1) && (srb->cmnd[2] & 0x20);
+}
+
+static void vl715_identify_sense(struct scsi_cmnd *srb)
+{
+	u8 *sb = srb->sense_buffer;
+
+	/* Descriptor sense as libata gives it: ATA status return, DRDY and DSC set. */
+	memset(sb, 0, SCSI_SENSE_BUFFERSIZE);
+	sb[0] = 0x72;
+	sb[1] = RECOVERED_ERROR;
+	sb[3] = 0x1d;
+	sb[7] = 14;
+	sb[8] = 0x09;
+	sb[9] = 0x0c;
+	sb[21] = 0x50;
+	srb->result = SAM_STAT_CHECK_CONDITION;
+}
+
+/*
  * Invoke the transport and basic error-handling/recovery methods
  *
  * This is used by the protocol layers to actually send the message to
@@ -605,10 +643,15 @@ void usb_stor_invoke_transport(struct scsi_cmnd *srb, struct us_data *us)
 {
 	int need_auto_sense;
 	int result;
+	bool ck_cond = vl715_identify_ck_cond(srb, us);
 
 	/* send the command to the transport layer */
 	scsi_set_resid(srb, 0);
+	if (ck_cond)
+		srb->cmnd[2] &= ~0x20;
 	result = us->transport(srb, us);
+	if (ck_cond)
+		srb->cmnd[2] |= 0x20;
 
 	/*
 	 * if the command gets aborted by the higher layers, we need to
@@ -891,6 +934,9 @@ Retry_Sense:
 	if ((srb->result == SAM_STAT_GOOD || srb->sense_buffer[2] == 0) &&
 			scsi_bufflen(srb) - scsi_get_resid(srb) < srb->underflow)
 		srb->result = DID_ERROR << 16;
+
+	if (ck_cond && srb->result == SAM_STAT_GOOD)
+		vl715_identify_sense(srb);
 
 	last_sector_hacks(us, srb);
 	return;
