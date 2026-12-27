@@ -3336,7 +3336,11 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
 
 	cmd->error = 0;
 	if (status & IRQ_CRC_ERR) {
-		if (!host->is_tuning)
+		/* SDIO drivers check and retry their transfers, so keep these out of the log. */
+		if (!host->is_tuning && aml_card_type_sdio(host))
+			dev_dbg(host->dev, "%d [0x%x], CRC[0x%04x]\n",
+				cmd->opcode, cmd->arg, status);
+		else if (!host->is_tuning)
 			dev_err(host->dev, "%d [0x%x], CRC[0x%04x]\n",
 				cmd->opcode, cmd->arg, status);
 		if (host->debug_flag && !host->is_tuning) {
@@ -3361,7 +3365,10 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
 	}
 
 	if (status & IRQ_TIMEOUTS) {
-		if (!host->is_tuning && !(cmd->arg == 0xc00 || cmd->arg == 0x80000c08))
+		if (!host->is_tuning && aml_card_type_sdio(host))
+			dev_dbg(host->dev, "%d [0x%x], TIMEOUT[0x%04x]\n",
+				cmd->opcode, cmd->arg, status);
+		else if (!host->is_tuning && !(cmd->arg == 0xc00 || cmd->arg == 0x80000c08))
 			dev_err(host->dev, "%d [0x%x], TIMEOUT[0x%04x]\n",
 				cmd->opcode, cmd->arg, status);
 		if (host->debug_flag && !host->is_tuning) {
