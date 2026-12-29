@@ -66,7 +66,7 @@ void dmxdev_pcr_set_register(int (*set)(struct dmx_demux *demux, u32 pcr))
 {
 	WRITE_ONCE(dmxdev_pcr_set, set);
 }
-EXPORT_SYMBOL(dmxdev_pcr_set_register);
+EXPORT_SYMBOL_GPL(dmxdev_pcr_set_register);
 
 /* audio decoder index of a PES filter, -1 if it does not feed one there */
 static int dvb_dmxdev_audio_index(struct dmxdev_filter *filter)
